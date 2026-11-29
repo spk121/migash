@@ -132,4 +132,10 @@ x=7
 : $((x+=1))
 assert_eq "8" "$x" "compound assignment reads the variable"
 
+
+# Results are not truncated to 32 bits
+assert_eq "2147483648" "$((2147483647 + 1))" "result above 2^31-1"
+x=3000000000
+assert_eq "3000000001" "$((x + 1))" "large variable value"
+
 finish_tests

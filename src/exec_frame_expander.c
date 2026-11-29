@@ -1083,7 +1083,7 @@ string_t *expand_arithmetic(miga_frame_t *frame, const string_t *expression)
         return string_create_from_cstr("0");
     }
 
-    string_t *value = string_from_int((int)result.value);
+    string_t *value = string_from_long(result.value);
     arithmetic_result_free(&result);
     return value;
 }
