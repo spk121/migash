@@ -3041,6 +3041,14 @@ miga_exec_status_t exec_frame_string_core(miga_frame_t *frame, const char *input
      * record it so the caller reading the stream stops. */
     if (result.flow == MIGA_FRAME_FLOW_RETURN || result.flow == MIGA_FRAME_FLOW_TOP)
         frame->pending_control_flow = result.flow;
+    /* break and continue in an eval string are aimed at loops around the
+     * eval command: keep them for frame_execute_eval_string_cstr(). */
+    if (frame->type == EXEC_FRAME_EVAL &&
+        (result.flow == MIGA_FRAME_FLOW_BREAK || result.flow == MIGA_FRAME_FLOW_CONTINUE))
+    {
+        frame->pending_control_flow = result.flow;
+        frame->pending_flow_depth = result.flow_depth;
+    }
 
     ast_node_destroy(&ast);
 

@@ -231,4 +231,16 @@ result=$(for i in 1; do f; echo after; done)
 assert_eq "inf
 after" "$result" "break in a function does not leave the caller's loops"
 
+
+# break, continue and return run through eval act on the enclosing context
+result=$(for i in 1 2; do eval break; echo no; done; echo out)
+assert_eq "out" "$result" "eval break leaves the loop"
+result=$(for i in 1 2; do for j in a; do eval "break 2"; done; echo no; done; echo out)
+assert_eq "out" "$result" "eval 'break 2' leaves two loops"
+result=$(for i in 1 2; do eval 'printf %s $i; continue'; echo no; done)
+assert_eq "12" "$result" "eval continue resumes the loop"
+f() { eval "return 3"; echo no; }
+result=$(f; echo $?)
+assert_eq "3" "$result" "eval return returns from the function"
+
 finish_tests

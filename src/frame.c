@@ -1847,7 +1847,17 @@ miga_exec_status_t frame_execute_eval_string_cstr(miga_frame_t *frame, const cha
 
     miga_exec_result_t result = execute_command_string(eval_frame, command);
 
+    /* Hand a return, break or continue on to the frame that ran eval, so it
+     * takes effect as if the command had been written there. */
+    miga_frame_flow_t flow = eval_frame->pending_control_flow;
+    int flow_depth = eval_frame->pending_flow_depth;
     exec_frame_pop(&eval_frame);
+    if (flow == MIGA_FRAME_FLOW_RETURN || flow == MIGA_FRAME_FLOW_BREAK ||
+        flow == MIGA_FRAME_FLOW_CONTINUE)
+    {
+        frame->pending_control_flow = flow;
+        frame->pending_flow_depth = flow_depth;
+    }
 
     /* Update caller frame's exit status */
     frame->last_exit_status = result.exit_code;
