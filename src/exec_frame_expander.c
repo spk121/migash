@@ -1632,6 +1632,28 @@ static void fb_append_parts(miga_frame_t *frame, field_builder_t *fb, const part
             continue;
         }
 
+        bool unquoted_all = !quoted && part->type == PART_PARAMETER &&
+                            part->param_kind == PARAM_PLAIN && part->param_name &&
+                            (string_compare_cstr(part->param_name, "@") == 0 ||
+                             string_compare_cstr(part->param_name, "*") == 0);
+        if (unquoted_all)
+        {
+            /* Unquoted $@ or $*: each parameter is split on its own, and the
+             * boundary between two parameters always delimits a field. */
+            strlist_t *all = frame && frame->positional_params
+                                 ? positional_params_get_all(frame->positional_params)
+                                 : strlist_create();
+            int n = strlist_size(all);
+            for (int j = 0; j < n; j++)
+            {
+                if (j > 0 && fb->has_content)
+                    fb_push_current(fb);
+                fb_append_unquoted_expansion(fb, strlist_at(all, j), ifs);
+            }
+            strlist_destroy(&all);
+            continue;
+        }
+
         if (part->type == PART_LITERAL)
         {
             if (quoted)

@@ -175,4 +175,17 @@ var=""
 result="${var+$@}"
 assert_eq "x y z" "$result" "\${emptyvar+\$@} → expands like \$@ when var set (even empty)"
 
+
+# Unquoted $* and $@ split each parameter on its own
+join_args() { printf '[%s]' "$@"; }
+set -- "a b" c
+IFS=:
+assert_eq "[a b][c]" "$(join_args $*)" 'unquoted $* with IFS=: keeps parameter boundaries'
+IFS=
+assert_eq "[a b][c]" "$(join_args $@)" 'unquoted $@ with empty IFS gives one field per parameter'
+set -- "x:y" ""
+IFS=:
+assert_eq "[x][y]" "$(join_args $*)" 'unquoted $* splits each parameter with IFS'
+unset IFS
+
 finish_tests
