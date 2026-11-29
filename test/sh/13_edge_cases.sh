@@ -196,4 +196,15 @@ assert_eq "0" "$?" "input of blank lines exits with status 0"
 result=$($SH -c 'echo $?')
 assert_eq "0" "$result" "\$? is 0 before any command has run"
 
+
+# -----------------------------
+# echo prints arguments that look like unknown options
+# -----------------------------
+assert_eq "-3" "$(echo $((-3)))" "echo prints a negative number"
+assert_eq "-x y" "$(echo -x y)" "echo prints an unknown option"
+assert_eq "-- a" "$(echo -- a)" "echo prints --"
+assert_eq "-" "$(echo -)" "echo prints a lone -"
+assert_eq "-nx" "$(echo -nx)" "echo prints -nx, which is not all option letters"
+assert_eq "ab" "$(echo -n a; echo b)" "echo -n still suppresses the newline"
+
 finish_tests

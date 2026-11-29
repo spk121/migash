@@ -5487,47 +5487,30 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
 
     int flag_n = 0; /* suppress newline */
     int flag_e = 0; /* interpret escapes */
-    int flag_err = 0;
-    int c;
 
-    string_t *opts = string_create_from_cstr("neE");
-    struct getopt_state state;
-    getopt_state_init(&state);
-
-    while ((c = getopt_r_string(args, opts, &state)) != -1)
+    /* POSIX echo takes no options; like most shells, accept -n, -e and -E,
+     * but only when an argument consists solely of those letters. Any other
+     * argument, including "--" or "-x", ends option parsing and is printed. */
+    int argc = strlist_size(args);
+    int first = 1;
+    for (; first < argc; first++)
     {
-        switch (c)
+        const char *a = string_cstr(strlist_at(args, first));
+        if (a[0] != '-' || a[1] == '\0' || a[strspn(a + 1, "neE") + 1] != '\0')
+            break;
+        for (const char *p = a + 1; *p; p++)
         {
-        case 'n':
-            flag_n = 1;
-            break;
-        case 'e':
-            flag_e = 1;
-            flag_err = 0; /* -e overrides -E */
-            break;
-        case 'E':
-            if (!flag_e)
-                flag_e = 0;
-            break;
-        case '?':
-            fprintf(stderr, "echo: unrecognized option: '-%c'\n", state.optopt);
-            flag_err++;
-            break;
+            if (*p == 'n')
+                flag_n = 1;
+            else
+                flag_e = (*p == 'e');
         }
     }
-    string_destroy(&opts);
 
-    if (flag_err)
+    /* Print the remaining arguments, separated by spaces */
+    for (int i = first; i < argc; i++)
     {
-        fprintf(stderr, "usage: echo [-neE] [string ...]\n");
-        return 2;
-    }
-
-    /* Print arguments starting from state.optind, separated by spaces */
-    int argc = strlist_size(args);
-    for (int i = state.optind; i < argc; i++)
-    {
-        if (i > state.optind)
+        if (i > first)
         {
             fputc(' ', out);
         }
