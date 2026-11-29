@@ -214,4 +214,21 @@ assert_eq "for" "$var" "reserved word 'for' as assignment value"
 var=while
 assert_eq "while" "$var" "reserved word 'while' as assignment value"
 
+
+# break N and continue N leave N enclosing loops
+result=$(for i in 1 2; do for j in a b; do break 2; done; echo "no$i"; done; echo out)
+assert_eq "out" "$result" "break 2 leaves both for loops"
+result=$(for i in 1 2; do while :; do break 2; done; echo no; done; echo out)
+assert_eq "out" "$result" "break 2 leaves a while loop and a for loop"
+result=$(for i in 1 2; do for j in a b; do printf '%s' "$i$j "; continue 2; done; echo no; done; echo out)
+assert_eq "1a 2a out" "$result" "continue 2 resumes the outer loop"
+result=$(for i in 1 2; do for j in a; do for k in x; do break 3; done; done; done; echo out)
+assert_eq "out" "$result" "break 3 leaves three loops"
+result=$(for i in 1 2; do break 5; done; echo out)
+assert_eq "out" "$result" "break with a count above the nesting leaves the outermost loop"
+f() { for k in 1; do break 3; done; echo inf; }
+result=$(for i in 1; do f; echo after; done)
+assert_eq "inf
+after" "$result" "break in a function does not leave the caller's loops"
+
 finish_tests

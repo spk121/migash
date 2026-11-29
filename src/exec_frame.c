@@ -453,7 +453,11 @@ miga_frame_t *exec_frame_push(miga_frame_t *parent, exec_frame_type_t type, miga
 #endif
 
     /* Initialize frame-local state */
-    frame->loop_depth = parent ? parent->loop_depth : 0;
+    /* Loops outside a frame that break and continue cannot leave (a
+     * function, subshell, trap, ...) do not count as enclosing loops. */
+    frame->loop_depth = parent && frame->policy->flow.loop_control != EXEC_LOOP_DISALLOWED
+                            ? parent->loop_depth
+                            : 0;
     if (frame->policy->flow.is_loop)
     {
         frame->loop_depth++;
@@ -815,37 +819,11 @@ static exec_frame_execute_result_t handle_control_flow(miga_frame_t *frame,
         switch (policy->flow.loop_control)
         {
         case EXEC_LOOP_TARGET:
-            /* We're a loop; handle break/continue */
-            if (result.flow_depth <= 1)
-            {
-                /* This loop is the target */
-                if (result.flow == MIGA_FRAME_FLOW_BREAK)
-                {
-                    /* Break: exit loop with current status */
-                    return (exec_frame_execute_result_t){.exit_status = result.exit_status,
-                                                         .has_exit_status = result.has_exit_status,
-                                                         .flow = MIGA_FRAME_FLOW_NORMAL,
-                                                         .flow_depth = 0};
-                }
-                else
-                {
-                    /* Continue: signal to continue loop iteration */
-                    return (exec_frame_execute_result_t){
-                        .exit_status = 0,
-                        .has_exit_status = true,
-                        .flow = MIGA_FRAME_FLOW_CONTINUE,
-                        .flow_depth = 0 /* Consumed by this loop */
-                    };
-                }
-            }
-            else
-            {
-                /* Decrement depth and propagate */
-                return (exec_frame_execute_result_t){.exit_status = result.exit_status,
-                                                     .has_exit_status = result.has_exit_status,
-                                                     .flow = result.flow,
-                                                     .flow_depth = result.flow_depth - 1};
-            }
+            /* We're a loop. The loop driver (condition or iteration loop)
+             * has already consumed a break/continue aimed at this loop and
+             * decremented the depth of one aimed further out, so what
+             * reaches here belongs to an enclosing loop: pass it on. */
+            return result;
         case EXEC_LOOP_TRANSPARENT:
             /* Pass through unchanged */
             return result;
@@ -1974,7 +1952,11 @@ exec_frame_execute_result_t exec_frame_execute_while_clause(miga_frame_t *frame,
         .body = body,
         .until_mode = is_until,
     };
+    /* The loop runs in this frame, not in a loop frame of its own, so count
+     * it as an enclosing loop for break N / continue N while it runs. */
+    frame->loop_depth++;
     exec_frame_execute_result_t result = exec_frame_execute_condition_loop(frame, &params);
+    frame->loop_depth--;
 
     return result;
 }

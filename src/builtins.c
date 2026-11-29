@@ -136,7 +136,12 @@ int builtin_break(miga_frame_t *frame, const strlist_t *args)
         return 1;
     }
 
-    frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_BREAK, loop_count - 1);
+    /* A count larger than the number of enclosing loops means the
+     * outermost one. */
+    if (frame->loop_depth > 0 && loop_count > frame->loop_depth)
+        loop_count = frame->loop_depth;
+
+    frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_BREAK, loop_count);
 
     return 0;
 }
@@ -177,7 +182,12 @@ int builtin_continue(miga_frame_t *frame, const strlist_t *args)
         return 1;
     }
 
-    frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_CONTINUE, loop_count - 1);
+    /* A count larger than the number of enclosing loops means the
+     * outermost one. */
+    if (frame->loop_depth > 0 && loop_count > frame->loop_depth)
+        loop_count = frame->loop_depth;
+
+    frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_CONTINUE, loop_count);
 
     return 0;
 }
