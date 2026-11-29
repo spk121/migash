@@ -188,4 +188,18 @@ IFS=:
 assert_eq "[x][y]" "$(join_args $*)" 'unquoted $* splits each parameter with IFS'
 unset IFS
 
+
+# Where no field splitting happens, $* is joined with the first IFS character
+set -- a "b c"
+IFS=:
+x=$*
+assert_eq "a:b c" "$x" 'x=$* joins with the first character of IFS'
+assert_eq "a:b c" "${unsetvar:-$*}" '$* in a default word joins with IFS'
+IFS=
+x=$*
+assert_eq "ab c" "$x" 'x=$* with empty IFS joins with nothing'
+unset IFS
+x=$*
+assert_eq "a b c" "$x" 'x=$* with IFS unset joins with a space'
+
 finish_tests

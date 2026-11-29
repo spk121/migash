@@ -778,15 +778,31 @@ string_t *expand_special_param(const miga_frame_t *frame, const string_t *name)
             return string_create_from_cstr("0");
 
         case '@':
-        case '*':
-            /* All positional parameters joined with spaces (the unquoted
-             * form, later field-split). Double-quoted "$@" and "$*" are
+        case '*': {
+            /* All positional parameters as one string, for contexts with no
+             * field splitting (x=$*, "${*:-w}"). $* joins them with the first
+             * character of IFS: a space when IFS is unset, nothing when it is
+             * empty. Field-splitting contexts and "$@" and "$*" themselves are
              * handled by expand_parts_to_fields(). */
-            if (frame && frame->positional_params)
-            {
+            if (!frame || !frame->positional_params)
+                return string_create();
+            if (n[0] == '@')
                 return positional_params_get_all_joined(frame->positional_params, ' ');
+            string_t *ifs_name = string_create_from_cstr("IFS");
+            const string_t *ifs = exec_frame_get_variable(frame, ifs_name);
+            string_destroy(&ifs_name);
+            if (ifs && string_length(ifs) == 0)
+            {
+                strlist_t *all = positional_params_get_all(frame->positional_params);
+                string_t *joined = string_create();
+                for (int j = 0; j < strlist_size(all); j++)
+                    string_append(joined, strlist_at(all, j));
+                strlist_destroy(&all);
+                return joined;
             }
-            return string_create();
+            return positional_params_get_all_joined(frame->positional_params,
+                                                    ifs ? string_cstr(ifs)[0] : ' ');
+        }
 
         case '-': {
             /* Current option flags, in the order of the set utility's letters */
