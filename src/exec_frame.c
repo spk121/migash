@@ -1253,6 +1253,21 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
     /* Execute the frame body */
     result = execute_frame_body(frame, params);
 
+    /* A shell error that ends a forked subshell (a readonly assignment, an
+     * expansion error, ...) is reported here, as the top level would, and
+     * the subshell exits with a failure status. */
+    if (policy->exit.terminates_process && result.status == MIGA_EXEC_STATUS_ERROR)
+    {
+        const char *err = exec_get_error_cstr(exec);
+        if (err && err[0])
+        {
+            fprintf(stderr, "%s: %s\n", string_cstr(exec->shell_name), err);
+            exec_clear_error(exec);
+        }
+        if (result.exit_status == 0)
+            result.exit_status = 2;
+    }
+
     /* Store exit status in frame before cleanup */
     frame->last_exit_status = result.exit_status;
 

@@ -230,4 +230,15 @@ assert_eq "100% a b" "$(printf '%d%% %s %s' 100 a b)" "printf %% uses no argumen
 printf '%d' 12abc >/dev/null 2>&1
 assert_eq "1" "$?" "printf reports an invalid number"
 
+
+# -----------------------------
+# A shell error inside a subshell fails the subshell
+# -----------------------------
+result=$($SH -c 'readonly r=1; (r=2); [ $? -ne 0 ] && echo fail' 2>/dev/null)
+assert_eq "fail" "$result" "assigning a readonly variable in a subshell"
+result=$($SH -c '(echo ${u?x}; echo no); [ $? -ne 0 ] && echo fail' 2>/dev/null)
+assert_eq "fail" "$result" "an expansion error in a subshell"
+result=$($SH -c 'readonly r=1; (r=2)' 2>&1 >/dev/null)
+assert_eq "nonempty" "${result:+nonempty}" "the error in a subshell is reported"
+
 finish_tests
