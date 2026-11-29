@@ -245,6 +245,17 @@ static variable_store_t *build_temp_store_for_siple_command(miga_frame_t *frame,
     return temp;
 }
 
+
+/* Report a failed variable assignment. */
+static void set_assignment_error(miga_exec_t *executor, const string_t *name, var_store_error_t err)
+{
+    if (err == VAR_STORE_ERROR_READ_ONLY)
+        exec_set_error_printf(executor, "%s: is read only", string_cstr(name));
+    else
+        exec_set_error_printf(executor, "%s: cannot assign variable (error %d)", string_cstr(name),
+                              err);
+}
+
 /**
  * Apply prefix assignments to the shell's variable store.
  * Used for special builtins where POSIX requires assignments to persist.
@@ -276,7 +287,7 @@ static miga_exec_status_t apply_prefix_assignments(miga_frame_t *frame, variable
 
         if (err != VAR_STORE_ERROR_NONE)
         {
-            exec_set_error_printf(executor, "Cannot assign variable (error %d)", err);
+            set_assignment_error(executor, tok->assignment_name, err);
             string_destroy(&value);
             return MIGA_EXEC_STATUS_ERROR;
         }
@@ -369,8 +380,7 @@ static miga_exec_status_t apply_prefix_assignments_temporarily(miga_frame_t *fra
         string_destroy(&value);
         if (err != VAR_STORE_ERROR_NONE)
         {
-            exec_set_error_printf(frame->executor, "%s: cannot assign variable (error %d)",
-                                  string_cstr(sv->name), err);
+            set_assignment_error(frame->executor, sv->name, err);
             return MIGA_EXEC_STATUS_ERROR;
         }
     }
@@ -462,7 +472,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
 
                 if (err != VAR_STORE_ERROR_NONE)
                 {
-                    exec_set_error_printf(executor, "cannot assign variable (error %d)", err);
+                    set_assignment_error(executor, tok->assignment_name, err);
                     return (exec_frame_execute_result_t){.status = MIGA_EXEC_STATUS_ERROR};
                 }
             }
