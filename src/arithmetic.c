@@ -3,6 +3,8 @@
 #endif
 
 #include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
 
 #include "arithmetic.h"
 
@@ -604,6 +606,33 @@ static ArithmeticResult parse_expression(math_parser_t *parser, int min_preceden
 }
 
 // Primary (number, variable, parenthesized expression, assignment)
+/* The value of a shell variable used in an expression: an unset or empty
+ * variable is 0; otherwise the value must be an integer constant (decimal,
+ * octal with a leading 0, or hexadecimal with 0x), optionally signed and
+ * surrounded by blanks. Returns false for any other value. */
+static bool variable_numeric_value(math_parser_t *parser, const string_t *name, long *out)
+{
+    *out = 0;
+    if (!frame_has_variable(parser->frame, name))
+        return true;
+    string_t *value = frame_get_variable_value(parser->frame, name);
+    const char *text = string_cstr(value);
+    while (*text == ' ' || *text == '\t' || *text == '\n')
+        text++;
+    bool ok = true;
+    if (*text != '\0')
+    {
+        char *end = NULL;
+        errno = 0;
+        *out = strtol(text, &end, 0);
+        while (*end == ' ' || *end == '\t' || *end == '\n')
+            end++;
+        ok = end != text && *end == '\0' && errno == 0;
+    }
+    string_destroy(&value);
+    return ok;
+}
+
 static ArithmeticResult parse_primary(math_parser_t *parser)
 {
     math_token_t token = get_token(parser);
@@ -634,13 +663,10 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
         {
             // Variable read
             long num = 0;
-            if (frame_has_variable(parser->frame, token.variable))
-            {
-                string_t *value = frame_get_variable_value(parser->frame, token.variable);
-                num = string_atol(value);
-                string_destroy(&value);
-            }
+            bool ok = variable_numeric_value(parser, token.variable, &num);
             free_token(&token);
+            if (!ok)
+                return make_error("variable value is not a number");
             return make_value(num);
         }
 
@@ -661,11 +687,11 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
 
         long value = right.value;
         long var_num = 0;
-        if (frame_has_variable(parser->frame, var_name))
+        if (assign_type != MATH_TOKEN_ASSIGN && !variable_numeric_value(parser, var_name, &var_num))
         {
-            string_t *var_value = frame_get_variable_value(parser->frame, var_name);
-            var_num = string_atol(var_value);
-            string_destroy(&var_value);
+            string_destroy(&var_name);
+            arithmetic_result_free(&right);
+            return make_error("variable value is not a number");
         }
 
         switch (assign_type)

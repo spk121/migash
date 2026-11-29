@@ -120,4 +120,16 @@ assert_eq "" "$result" "modulo by zero in an assignment ends the shell"
 result=$($SH -c 'echo $((1+)); echo after' 2>/dev/null)
 assert_eq "" "$result" "an arithmetic syntax error ends the shell"
 
+
+# Variable values are integer constants: octal and hexadecimal count
+x=010
+y=0x1f
+z=" 5 "
+assert_eq "8" "$((x))" "octal variable value"
+assert_eq "32" "$((y+1))" "hexadecimal variable value"
+assert_eq "10" "$((z*2))" "variable value with blanks around it"
+x=7
+: $((x+=1))
+assert_eq "8" "$x" "compound assignment reads the variable"
+
 finish_tests
