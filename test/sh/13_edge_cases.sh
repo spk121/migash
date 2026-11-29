@@ -207,4 +207,15 @@ assert_eq "-" "$(echo -)" "echo prints a lone -"
 assert_eq "-nx" "$(echo -nx)" "echo prints -nx, which is not all option letters"
 assert_eq "ab" "$(echo -n a; echo b)" "echo -n still suppresses the newline"
 
+
+# -----------------------------
+# A command whose words all expand to nothing
+# -----------------------------
+result=$($SH -c 'true; $(false); echo $?' 2>&1)
+assert_eq "1" "$result" "a command that is only \$(false) has its status"
+result=$($SH -c 'false; $empty; echo $?' 2>&1)
+assert_eq "0" "$result" "a command that is only an empty expansion has status 0"
+result=$($SH -c 'v=1 $empty; echo $v' 2>&1)
+assert_eq "1" "$result" "assignments persist when no command name results"
+
 finish_tests

@@ -503,7 +503,9 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
     if (!runtime_redirs)
         runtime_redirs = exec_redirections_create();
 
-    /* Expand command words */
+    /* Expand command words. With no command name the exit status is that of
+     * the last command substitution, which record_subst_status() notes. */
+    frame->subst_status_valid = false;
     executor->expansion_error = false;
     strlist_t *expanded_words =
         has_words ? expand_words(frame, word_tokens) : strlist_create();
@@ -521,6 +523,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
         cmd_exit_status = 2;
         goto out_cleanup_words_now;
     }
+    /* Words that all expand to nothing ($empty, $(true)) leave no command
+     * name: only the redirections and assignments are performed. */
+    if (has_words && strlist_size(expanded_words) == 0)
+        has_words = false;
     xtrace_words(frame, NULL, expanded_words);
 
     /* "command [-p] name args...": run name with function lookup disabled and
@@ -750,8 +756,11 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             {
                 status = assign_st;
                 cmd_exit_status = 1;
+                goto done_execution;
             }
         }
+        cmd_exit_status = frame->subst_status_valid ? frame->last_exit_status : 0;
+        frame->subst_status_valid = false;
         goto done_execution;
     }
 
