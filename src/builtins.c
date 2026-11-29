@@ -2981,70 +2981,124 @@ int builtin_getopts(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    // Use provided args if present, else use shell positional parameters
-    strlist_t *opt_args = NULL;
+    /* The operands: the arguments after name, else the positional params */
+    strlist_t *operands = NULL;
     if (argc > 3)
-    {
-        // args[3..] are the arguments to parse
-        opt_args = strlist_create();
-        for (int i = 3; i < argc; ++i)
-        {
-            strlist_push_back(opt_args, strlist_at(args, i));
-        }
-    }
+        operands = strlist_create_slice(args, 3, -1);
     else
-    {
-        // Use shell positional parameters (excluding $0)
-        opt_args = frame_get_all_positional_params(frame);
-    }
+        operands = frame_get_all_positional_params(frame);
+    int n = strlist_size(operands);
 
-    // Restore OPTIND from the shell variable so repeated getopts calls resume correctly
-    struct getopt_state state;
-    getopt_state_init(&state);
+    /* A leading ':' selects silent error reporting */
+    const char *opts = string_cstr(optstring);
+    bool silent = opts[0] == ':';
+    if (silent)
+        opts++;
+
+    /* OPTIND is the 1-based index of the next operand to look at. Within a
+     * group such as -ab, the position of the next letter is remembered on
+     * the executor for as long as OPTIND keeps its value. */
+    int optind = 1;
     if (frame_has_variable_cstr(frame, "OPTIND"))
     {
         string_t *optind_var = frame_get_variable_cstr(frame, "OPTIND");
-        int val = string_atoi(optind_var);
-        if (val > 0)
-            state.optind = val;
+        optind = string_atoi(optind_var);
         string_destroy(&optind_var);
+        if (optind < 1)
+            optind = 1;
     }
+    miga_exec_t *ex = frame->executor;
+    int charpos = ex->getopts_optind == optind ? ex->getopts_charpos : 0;
 
-    // Call getopt_r_string
-    int c = getopt_r_string(opt_args, optstring, &state);
-
-    // Set OPTIND and OPTARG shell variables from state
-    char indbuf[16];
-    snprintf(indbuf, sizeof(indbuf), "%d", state.optind);
-    frame_set_variable_cstr(frame, "OPTIND", indbuf);
-    if (state.optarg)
-        frame_set_variable_cstr(frame, "OPTARG", state.optarg);
-    else
-        frame_set_variable_cstr(frame, "OPTARG", "");
-
-    // Set the variable named by 'name' to the found option
+    const char *arg = optind <= n ? string_cstr(strlist_at(operands, optind - 1)) : NULL;
+    int status = 0;
     char optbuf[2] = {0, 0};
-    if (c == -1)
+
+    if (charpos == 0 && arg && strcmp(arg, "--") == 0)
     {
-        // End of options
-        frame_set_variable_cstr(frame, string_cstr(name), "--");
-        strlist_destroy(&opt_args);
-        return 1;
+        optind++;
+        arg = NULL;
     }
-    else if (c == '?')
+    if (charpos == 0 && (!arg || arg[0] != '-' || arg[1] == '\0'))
     {
-        // Error
+        /* End of options: name is set to ?, OPTIND to the first operand */
         frame_set_variable_cstr(frame, string_cstr(name), "?");
-        strlist_destroy(&opt_args);
-        return 2;
+        frame_unset_variable_cstr(frame, "OPTARG");
+        status = 1;
     }
     else
     {
-        optbuf[0] = (char)c;
-        frame_set_variable_cstr(frame, string_cstr(name), optbuf);
-        strlist_destroy(&opt_args);
-        return 0;
+        if (charpos == 0)
+            charpos = 1;
+        char c = arg[charpos++];
+        const char *spec = c != ':' ? strchr(opts, c) : NULL;
+        optbuf[0] = c;
+
+        if (!spec)
+        {
+            /* Unknown option */
+            if (silent)
+                frame_set_variable_cstr(frame, "OPTARG", optbuf);
+            else
+            {
+                fprintf(stderr, "getopts: illegal option -- %c\n", c);
+                frame_unset_variable_cstr(frame, "OPTARG");
+            }
+            frame_set_variable_cstr(frame, string_cstr(name), "?");
+        }
+        else if (spec[1] == ':')
+        {
+            /* The option takes an argument: the rest of this operand, or the
+             * next operand */
+            if (arg[charpos] != '\0')
+            {
+                frame_set_variable_cstr(frame, "OPTARG", arg + charpos);
+                frame_set_variable_cstr(frame, string_cstr(name), optbuf);
+                optind++;
+            }
+            else if (optind < n)
+            {
+                frame_set_variable_cstr(frame, "OPTARG", string_cstr(strlist_at(operands, optind)));
+                frame_set_variable_cstr(frame, string_cstr(name), optbuf);
+                optind += 2;
+            }
+            else
+            {
+                /* Missing argument */
+                if (silent)
+                {
+                    frame_set_variable_cstr(frame, "OPTARG", optbuf);
+                    frame_set_variable_cstr(frame, string_cstr(name), ":");
+                }
+                else
+                {
+                    fprintf(stderr, "getopts: option requires an argument -- %c\n", c);
+                    frame_unset_variable_cstr(frame, "OPTARG");
+                    frame_set_variable_cstr(frame, string_cstr(name), "?");
+                }
+                optind++;
+            }
+            charpos = 0;
+        }
+        else
+        {
+            frame_set_variable_cstr(frame, string_cstr(name), optbuf);
+            frame_unset_variable_cstr(frame, "OPTARG");
+        }
+        if (charpos > 0 && arg[charpos] == '\0')
+        {
+            optind++;
+            charpos = 0;
+        }
     }
+
+    ex->getopts_optind = optind;
+    ex->getopts_charpos = charpos;
+    char indbuf[16];
+    snprintf(indbuf, sizeof(indbuf), "%d", optind);
+    frame_set_variable_cstr(frame, "OPTIND", indbuf);
+    strlist_destroy(&operands);
+    return status;
 }
 
 /* ============================================================================
