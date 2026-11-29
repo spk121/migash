@@ -1065,10 +1065,21 @@ string_t *expand_arithmetic(miga_frame_t *frame, const string_t *expression)
 
     if (result.failed)
     {
-        log_error("Arithmetic expansion error: %s",
-                  result.error ? string_cstr(result.error) : "unknown error");
+        /* An arithmetic error is an expansion error: the command is not
+         * run, and a non-interactive shell exits (POSIX 2.8.1). */
+        if (frame->executor)
+        {
+            frame_set_error_printf(frame, "arithmetic expansion: %s",
+                                   result.error ? string_cstr(result.error) : "error");
+            frame->executor->expansion_error = true;
+        }
+        else
+        {
+            log_error("Arithmetic expansion error: %s",
+                      result.error ? string_cstr(result.error) : "unknown error");
+        }
         arithmetic_result_free(&result);
-        frame->last_exit_status = 1;
+        frame->last_exit_status = 2;
         return string_create_from_cstr("0");
     }
 

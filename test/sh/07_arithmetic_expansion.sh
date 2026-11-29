@@ -109,4 +109,15 @@ assert_eq "The sum is 4" "$result" "arithmetic in string"
 result="prefix$((1+1))suffix"
 assert_eq "prefix2suffix" "$result" "arithmetic adjacent to text"
 
+
+# An arithmetic error is an expansion error: a non-interactive shell exits
+SH="${TEST_SHELL:-sh}"
+$SH -c 'echo $((1/0)); echo after' >/dev/null 2>&1
+st=$?
+assert_eq "nonzero" "$([ $st -ne 0 ] && echo nonzero)" "division by zero ends the shell with a nonzero status"
+result=$($SH -c 'x=$((1%0)); echo after' 2>/dev/null)
+assert_eq "" "$result" "modulo by zero in an assignment ends the shell"
+result=$($SH -c 'echo $((1+)); echo after' 2>/dev/null)
+assert_eq "" "$result" "an arithmetic syntax error ends the shell"
+
 finish_tests
