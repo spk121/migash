@@ -5897,7 +5897,13 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
 
         while (*f && !stop_output)
         {
-            if (*f == '%' && *(f + 1))
+            if (*f == '%' && *(f + 1) == '%')
+            {
+                /* %% prints a percent sign and uses no argument */
+                fputc('%', out);
+                f += 2;
+            }
+            else if (*f == '%' && *(f + 1))
             {
                 /* Get next argument (or empty string if no more args) */
                 const char *arg = "";
