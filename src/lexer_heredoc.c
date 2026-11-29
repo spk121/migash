@@ -120,15 +120,18 @@ lex_status_t lexer_process_heredoc_body(lexer_t *lx)
 
     while (!lexer_at_end(lx))
     {
+        /* Only a whole line can be the delimiter */
+        bool at_line_start = lx->pos == 0 || string_at(lx->input, lx->pos - 1) == '\n';
+
         /* Skip leading tabs if <<- */
-        if (strip_tabs && lx->col_no == 1)
+        if (strip_tabs && at_line_start)
         {
             while (lexer_peek(lx) == '\t')
                 lexer_advance(lx);
         }
 
         /* Check for delimiter line */
-        if (lexer_check_heredoc_delimiter(lx, delim, strip_tabs))
+        if (at_line_start && lexer_check_heredoc_delimiter(lx, delim, strip_tabs))
         {
             /* Found delimiter — finish this heredoc */
             string_append(lx->current_token->heredoc_content, content);
