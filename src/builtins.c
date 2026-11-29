@@ -10,6 +10,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -5721,289 +5722,149 @@ static int printf_parse_number(const char **fmt)
     return num;
 }
 
-/* Helper: Parse and print a single format specifier */
-static int printf_process_format(const char **fmt, const char *arg, int *stop_output)
+/* Convert a numeric printf operand: a C integer constant (decimal, octal or
+ * hexadecimal), or a quote followed by a character, whose value is used.
+ * Returns false (after storing what could be converted) for an operand that
+ * is not entirely a number. */
+static bool printf_int_arg(const char *arg, intmax_t *value)
+{
+    if (arg[0] == '\'' || arg[0] == '"')
+    {
+        *value = (unsigned char)arg[1];
+        return true;
+    }
+    if (arg[0] == '\0')
+    {
+        *value = 0;
+        return true;
+    }
+    char *end = NULL;
+    errno = 0;
+    *value = strtoimax(arg, &end, 0);
+    return end != arg && *end == '\0' && errno == 0;
+}
+
+static bool printf_float_arg(const char *arg, double *value)
+{
+    if (arg[0] == '\'' || arg[0] == '"')
+    {
+        *value = (unsigned char)arg[1];
+        return true;
+    }
+    if (arg[0] == '\0')
+    {
+        *value = 0;
+        return true;
+    }
+    char *end = NULL;
+    errno = 0;
+    *value = strtod(arg, &end);
+    return end != arg && *end == '\0' && errno == 0;
+}
+
+/* Helper: Parse and print a single format specifier. The flags, field width
+ * and precision are passed on to fprintf() with the operand converted to the
+ * type the conversion needs. Returns 1 for an unknown conversion; sets
+ * *bad_operand for a numeric operand that is not a valid number. */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+/* The format is built from a validated conversion specification. */
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
+static int printf_process_format(FILE *out, const char **fmt, const char *arg, int *stop_output,
+                                 bool *bad_operand)
 {
     const char *f = *fmt;
-    int width = 0;
-    int precision = -1;
-    int left_justify = 0;
-    int zero_pad = 0;
-    int has_precision = 0;
-
     *stop_output = 0;
 
-    /* Skip % */
+    /* "%" flags width .precision, copied into a C format */
+    string_t *spec = string_create_from_cstr("%");
     f++;
-
-    /* Parse flags */
-    while (*f == '-' || *f == '0' || *f == ' ' || *f == '+' || *f == '#')
-    {
-        if (*f == '-')
-            left_justify = 1;
-        if (*f == '0')
-            zero_pad = 1;
-        f++;
-    }
-
-    /* Parse width */
-    if (*f >= '0' && *f <= '9')
-    {
-        width = printf_parse_number(&f);
-    }
-
-    /* Parse precision */
+    while (*f && strchr("-+ #0", *f))
+        string_append_char(spec, *f++);
+    while (*f >= '0' && *f <= '9')
+        string_append_char(spec, *f++);
     if (*f == '.')
     {
-        f++;
-        has_precision = 1;
-        precision = printf_parse_number(&f);
+        string_append_char(spec, *f++);
+        while (*f >= '0' && *f <= '9')
+            string_append_char(spec, *f++);
     }
-
-    /* Get conversion specifier */
-    char spec = *f;
-    if (spec)
+    char conv = *f;
+    if (conv)
         f++;
-
     *fmt = f;
 
-    /* Process conversion */
-    switch (spec)
+    int err = 0;
+    switch (conv)
     {
     case 'b': /* String with backslash escapes */
-    {
-        string_t *processed = printf_process_escapes(arg, stop_output);
-        const char *processed_str = string_cstr(processed);
-        if (width > 0)
-        {
-            int len = (int)strlen(processed_str);
-            int pad = width - len;
-            if (pad > 0)
-            {
-                if (left_justify)
-                {
-                    printf("%s%*s", processed_str, pad, "");
-                }
-                else
-                {
-                    printf("%*s%s", pad, "", processed_str);
-                }
-            }
-            else
-            {
-                printf("%s", processed_str);
-            }
-        }
-        else
-        {
-            printf("%s", processed_str);
-        }
-        string_destroy(&processed);
-        break;
-    }
-
+    case 's': /* String */
     case 'c': /* Character */
     {
-        int c = arg && *arg ? (unsigned char)*arg : 0;
-        if (width > 0)
-        {
-            if (left_justify)
-                printf("%-*c", width, c);
-            else
-                printf("%*c", width, c);
-        }
-        else
-        {
-            putchar(c);
-        }
+        string_t *text = conv == 'b' ? printf_process_escapes(arg, stop_output)
+                                     : string_create_from_cstr_len(arg, conv == 'c' && *arg ? 1 : (int)strlen(arg));
+        string_append_char(spec, 's');
+        fprintf(out, string_cstr(spec), string_cstr(text));
+        string_destroy(&text);
         break;
     }
 
     case 'd':
     case 'i': /* Signed decimal */
+    case 'o':
+    case 'u':
+    case 'x':
+    case 'X': /* Unsigned */
     {
-        long val = arg && *arg ? strtol(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                printf("%-*.*ld", width, precision, val);
-            else
-                printf("%*.*ld", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            printf("%0*ld", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                printf("%-*ld", width, val);
-            else
-                printf("%*ld", width, val);
-        }
+        intmax_t val = 0;
+        if (!printf_int_arg(arg, &val))
+            *bad_operand = true;
+        string_append_char(spec, 'j');
+        string_append_char(spec, conv);
+        if (conv == 'd' || conv == 'i')
+            fprintf(out, string_cstr(spec), val);
         else
-        {
-            printf("%ld", val);
-        }
+            fprintf(out, string_cstr(spec), (uintmax_t)val);
         break;
     }
 
-    case 'u': /* Unsigned decimal */
+    case 'a':
+    case 'A':
+    case 'e':
+    case 'E':
+    case 'f':
+    case 'F':
+    case 'g':
+    case 'G': /* Floating point */
     {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                printf("%-*.*lu", width, precision, val);
-            else
-                printf("%*.*lu", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            printf("%0*lu", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                printf("%-*lu", width, val);
-            else
-                printf("%*lu", width, val);
-        }
-        else
-        {
-            printf("%lu", val);
-        }
-        break;
-    }
-
-    case 'o': /* Octal */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                printf("%-*.*lo", width, precision, val);
-            else
-                printf("%*.*lo", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            printf("%0*lo", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                printf("%-*lo", width, val);
-            else
-                printf("%*lo", width, val);
-        }
-        else
-        {
-            printf("%lo", val);
-        }
-        break;
-    }
-
-    case 'x': /* Hexadecimal lowercase */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                printf("%-*.*lx", width, precision, val);
-            else
-                printf("%*.*lx", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            printf("%0*lx", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                printf("%-*lx", width, val);
-            else
-                printf("%*lx", width, val);
-        }
-        else
-        {
-            printf("%lx", val);
-        }
-        break;
-    }
-
-    case 'X': /* Hexadecimal uppercase */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                printf("%-*.*lX", width, precision, val);
-            else
-                printf("%*.*lX", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            printf("%0*lX", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                printf("%-*lX", width, val);
-            else
-                printf("%*lX", width, val);
-        }
-        else
-        {
-            printf("%lX", val);
-        }
-        break;
-    }
-
-    case 's': /* String */
-    {
-        const char *str = arg ? arg : "";
-        int len = (int)strlen(str);
-
-        /* Apply precision (max chars) */
-        if (has_precision && precision < len)
-        {
-            len = precision;
-        }
-
-        if (width > 0)
-        {
-            int pad = width - len;
-            if (left_justify)
-            {
-                printf("%.*s%*s", len, str, pad > 0 ? pad : 0, "");
-            }
-            else
-            {
-                printf("%*s%.*s", pad > 0 ? pad : 0, "", len, str);
-            }
-        }
-        else
-        {
-            printf("%.*s", len, str);
-        }
+        double val = 0;
+        if (!printf_float_arg(arg, &val))
+            *bad_operand = true;
+        string_append_char(spec, conv);
+        fprintf(out, string_cstr(spec), val);
         break;
     }
 
     case '%': /* Literal % */
-        putchar('%');
+        fputc('%', out);
         break;
 
     default:
         /* Unknown specifier - print as-is */
-        putchar('%');
-        if (spec)
-            putchar(spec);
-        return 1; /* Error */
+        fputc('%', out);
+        if (conv)
+            fputc(conv, out);
+        err = 1;
+        break;
     }
 
-    return 0;
+    string_destroy(&spec);
+    return err;
 }
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 int builtin_printf(miga_frame_t *frame, const strlist_t *args)
 {
@@ -6026,6 +5887,7 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
     const char *format = string_cstr(strlist_at(args, 1));
     int arg_index = 2; /* Start of actual arguments */
     int stop_output = 0;
+    int exit_status = 0;
 
     /* Process format string */
     while (!stop_output)
@@ -6056,11 +5918,17 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                     arg = "";
                 }
 
-                int err = printf_process_format(&f, arg, &stop_output);
+                bool bad_operand = false;
+                int err = printf_process_format(out, &f, arg, &stop_output, &bad_operand);
                 if (err)
                 {
                     frame_set_error_printf(frame, "printf: invalid format");
                     return 1;
+                }
+                if (bad_operand)
+                {
+                    fprintf(stderr, "printf: %s: invalid number\n", arg);
+                    exit_status = 1;
                 }
             }
             else if (*f == '\\' && *(f + 1))
@@ -6140,8 +6008,8 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
         }
     }
 
-    fflush(stdout);
-    return 0;
+    fflush(out);
+    return exit_status;
 }
 
 /* ============================================================================

@@ -218,4 +218,15 @@ assert_eq "0" "$result" "a command that is only an empty expansion has status 0"
 result=$($SH -c 'v=1 $empty; echo $v' 2>&1)
 assert_eq "1" "$result" "assignments persist when no command name results"
 
+
+# -----------------------------
+# printf conversions
+# -----------------------------
+assert_eq " 3.14" "$(printf '%5.2f' 3.14159)" "printf %5.2f"
+assert_eq "1.000000e+03|0.5|1E-10" "$(printf '%e|%g|%G' 1e3 0.5 1e-10)" "printf %e %g %G"
+assert_eq "+5| 7|0xff" "$(printf '%+d|% d|%#x' 5 7 255)" "printf + space and # flags"
+assert_eq "65 16 8" "$(printf '%d %d %d' "'A" 0x10 010)" "printf numeric operands as C constants and 'c"
+printf '%d' 12abc >/dev/null 2>&1
+assert_eq "1" "$?" "printf reports an invalid number"
+
 finish_tests
