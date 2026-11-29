@@ -128,4 +128,15 @@ assert_eq "/a" "${x#~}" "tilde expansion in a pattern"
 x="a b"
 assert_eq "b" "${x#a }" "blank in a pattern"
 
+
+# The word of ${name-word}: quoting inside the braces is honoured
+unset unsetvar
+join_args() { printf '[%s]' "$@"; }
+assert_eq "[a b][c]" "$(join_args ${unsetvar-"a b" c})" "quoted part of an unquoted default word is not split"
+assert_eq "a  b" "$(echo ${unsetvar:-'a  b'})" "single-quoted default word keeps its blanks"
+assert_eq "[p q][r]" "$(join_args ${testvar+"p q" r})" "quoted part of an alternate word is not split"
+assert_eq "ab" "${unsetvar:-"a"b}" "inner double quotes are removed in a double-quoted expansion"
+assert_eq "a\"b" "${unsetvar-"a\"b"}" "escaped double quote inside inner quotes"
+assert_eq "a=b #c" "$(echo ${unsetvar-a=b} ${unsetvar-#c})" "= and # are ordinary in a default word"
+
 finish_tests
