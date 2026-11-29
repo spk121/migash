@@ -170,4 +170,16 @@ assert_eq "2" "$result" "unquoted glob in var expands to matching files"
 cd - >/dev/null
 rm -rf "$TMPDIR/ws_test_$$"
 
+
+# An empty quoted string next to an expansion that vanishes still makes a field
+unset novar
+set -- ""$novar
+assert_eq "1" "$#" '""$unset gives one empty field'
+set -- $novar''
+assert_eq "1" "$#" "\$unset'' gives one empty field"
+set -- ${novar-""}
+assert_eq "1" "$#" '${unset-""} gives one empty field'
+set -- $novar
+assert_eq "0" "$#" '$unset alone gives no field'
+
 finish_tests

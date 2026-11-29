@@ -394,6 +394,7 @@ lex_status_t lexer_process_one_normal_token(lexer_t *lx)
         if (c == '\'')
         {
             lexer_advance(lx); // skip opening quote
+            lexer_note_quote_start(lx);
             lexer_push_mode(lx, LEX_SINGLE_QUOTE);
             return LEX_INCOMPLETE; // let single quote mode handle
         }
@@ -401,6 +402,7 @@ lex_status_t lexer_process_one_normal_token(lexer_t *lx)
         if (c == '"')
         {
             lexer_advance(lx);
+            lexer_note_quote_start(lx);
             lexer_push_mode(lx, LEX_DOUBLE_QUOTE);
             return LEX_INCOMPLETE;
         }

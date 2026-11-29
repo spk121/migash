@@ -109,6 +109,7 @@ lex_status_t lexer_process_dquote(lexer_t *lx)
         {
             // Found the closing quote
             lexer_advance(lx);  // consume the "
+            lexer_add_empty_quoted_part(lx, false);
             lexer_pop_mode(lx); // back to previous mode
 
             // Don't finalize the word here - the calling mode will decide

@@ -456,6 +456,29 @@ void lexer_start_word(lexer_t *lx)
     lx->in_word = true;
 }
 
+void lexer_note_quote_start(lexer_t *lx)
+{
+    Expects_not_null(lx);
+    if (!lx->in_word)
+        lexer_start_word(lx);
+    lx->quote_start_parts = token_part_count(lx->current_token);
+}
+
+void lexer_add_empty_quoted_part(lexer_t *lx, bool single_quoted)
+{
+    Expects_not_null(lx);
+    Expects_not_null(lx->current_token);
+    /* A quoted string with nothing in it ('' or "") still produces a field,
+     * as in ""$unset; give it an empty quoted part to stand for it. */
+    if (token_part_count(lx->current_token) != lx->quote_start_parts)
+        return;
+    string_t *s = string_create();
+    part_t *part = part_create_literal(s);
+    part_set_quoted(part, single_quoted, !single_quoted);
+    token_add_part(lx->current_token, part);
+    string_destroy(&s);
+}
+
 /**
  * Check if the last part of the current token is an unquoted literal.
  * Used to determine whether to append to existing part or create new one.
