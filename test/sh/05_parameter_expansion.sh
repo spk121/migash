@@ -139,4 +139,16 @@ assert_eq "ab" "${unsetvar:-"a"b}" "inner double quotes are removed in a double-
 assert_eq "a\"b" "${unsetvar-"a\"b"}" "escaped double quote inside inner quotes"
 assert_eq "a=b #c" "$(echo ${unsetvar-a=b} ${unsetvar-#c})" "= and # are ordinary in a default word"
 
+
+# An expansion error stops a non-interactive shell wherever it happens
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'for i in ${u:?boom}; do echo in; done; echo after' 2>/dev/null)
+assert_eq "" "$result" "expansion error in a for word list"
+result=$($SH -c 'case ${u:?boom} in *) echo in;; esac; echo after' 2>/dev/null)
+assert_eq "" "$result" "expansion error in a case word"
+result=$($SH -c 'case x in ${u:?boom}) echo in;; esac; echo after' 2>/dev/null)
+assert_eq "" "$result" "expansion error in a case pattern"
+result=$($SH -c 'echo hi > ${u:?boom}; echo after' 2>/dev/null)
+assert_eq "" "$result" "expansion error in a redirection target"
+
 finish_tests

@@ -405,7 +405,8 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
                 fname_str = string_create_from(r->target.file.filename);
             if (!fname_str)
             {
-                exec_set_error_cstr(executor, "Failed to expand file target");
+                if (!executor->expansion_error)
+                    exec_set_error_cstr(executor, "Failed to expand file target");
                 goto cleanup_error;
             }
             const char *fname = string_cstr(fname_str);
@@ -500,7 +501,8 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
             }
             if (!fd_str)
             {
-                exec_set_error_cstr(executor, "Failed to expand FD target");
+                if (!executor->expansion_error)
+                    exec_set_error_cstr(executor, "Failed to expand FD target");
                 goto cleanup_error;
             }
 
@@ -1010,7 +1012,8 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
 
             if (!expanded_target)
             {
-                exec_set_error_cstr(executor, "Failed to expand redirection target");
+                if (!executor->expansion_error)
+                    exec_set_error_cstr(executor, "Failed to expand redirection target");
                 goto error_restore;
             }
 
@@ -1109,7 +1112,8 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
 
             if (!fd_str)
             {
-                exec_set_error_cstr(executor, "Failed to expand file descriptor target");
+                if (!executor->expansion_error)
+                    exec_set_error_cstr(executor, "Failed to expand file descriptor target");
                 goto error_restore;
             }
 
@@ -1478,7 +1482,8 @@ miga_exec_status_t exec_apply_redirections_iso_c(miga_frame_t *frame, const exec
 
             if (!fname_str)
             {
-                exec_set_error_printf(executor, "Failed to expand file target");
+                if (!executor->expansion_error)
+                    exec_set_error_printf(executor, "Failed to expand file target");
                 goto error_restore;
             }
 
@@ -1581,7 +1586,8 @@ miga_exec_status_t exec_apply_redirections_iso_c(miga_frame_t *frame, const exec
 
             if (!fd_str)
             {
-                exec_set_error_printf(executor, "Failed to expand FD target");
+                if (!executor->expansion_error)
+                    exec_set_error_printf(executor, "Failed to expand FD target");
                 goto error_restore;
             }
 

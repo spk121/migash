@@ -1430,6 +1430,22 @@ static void exec_frame_update_lineno(miga_frame_t *frame, const ast_node_t *node
     variable_store_add_cstr(vars, "LINENO", buf, false, false);
 }
 
+/* An expansion error (set -u, ${x?}, bad arithmetic) seen while running a
+ * command is a shell error: the command fails with status 2 and a
+ * non-interactive shell exits (XCU 2.8.1). Returns true if one was pending. */
+static bool take_pending_expansion_error(miga_frame_t *frame, exec_frame_execute_result_t *result)
+{
+    if (!frame->executor || !frame->executor->expansion_error)
+        return false;
+    frame->executor->expansion_error = false;
+    result->status = MIGA_EXEC_STATUS_ERROR;
+    result->has_exit_status = true;
+    result->exit_status = 2;
+    result->flow = MIGA_FRAME_FLOW_NORMAL;
+    result->flow_depth = 0;
+    return true;
+}
+
 exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, const ast_node_t *node)
 {
     Expects_not_null(frame);
@@ -1505,6 +1521,7 @@ exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, con
         result.status = MIGA_EXEC_STATUS_NOT_IMPL;
         return result;
     }
+    take_pending_expansion_error(frame, &result);
 
     /* Update executor's exit status */
     if (result.has_exit_status)
@@ -1622,6 +1639,7 @@ exec_frame_execute_result_t exec_frame_execute_compound_list(miga_frame_t *frame
                 return result;
             }
         }
+        take_pending_expansion_error(frame, &cmd_result);
         // Propagate errors from command execution
         if (cmd_result.status != MIGA_EXEC_STATUS_OK)
         {
@@ -1982,6 +2000,12 @@ exec_frame_execute_result_t exec_frame_execute_for_clause(miga_frame_t *frame, a
         if (!words)
         {
             words = strlist_create(); // Treat expansion failure as empty list
+        }
+        exec_frame_execute_result_t err_result = {0};
+        if (take_pending_expansion_error(frame, &err_result))
+        {
+            strlist_destroy(&words);
+            return err_result;
         }
     }
     else
@@ -2644,6 +2668,12 @@ exec_frame_execute_result_t exec_frame_execute_case_clause(miga_frame_t *frame, 
      * field splitting or pathname expansion.
      */
     string_t *word = expand_word_nosplit(frame, word_token);
+    if (take_pending_expansion_error(frame, &result))
+    {
+        if (word)
+            string_destroy(&word);
+        return result;
+    }
     if (!word)
     {
         exec_set_error_cstr(frame->executor, "Failed to expand case word");
@@ -2688,6 +2718,13 @@ exec_frame_execute_result_t exec_frame_execute_case_clause(miga_frame_t *frame, 
              * used for filesystem globbing.
              */
             string_t *pattern = expand_word_pattern(frame, pattern_token);
+            if (take_pending_expansion_error(frame, &result))
+            {
+                if (pattern)
+                    string_destroy(&pattern);
+                string_destroy(&word);
+                return result;
+            }
             if (!pattern)
             {
                 continue;

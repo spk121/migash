@@ -1951,8 +1951,13 @@ string_t *expand_redirection_target(miga_frame_t *frame, const token_t *tok)
     }
 
     /* Redirection targets: tilde, parameter, command, arithmetic expansion
-     * but NO field splitting or pathname expansion */
-    return expand_parts_to_string(frame, token_get_parts_const(tok));
+     * but NO field splitting or pathname expansion. On an expansion error
+     * (set -u, ${x?}, bad arithmetic) return NULL: the redirection fails and
+     * the error stays pending for the command to report. */
+    string_t *result = expand_parts_to_string(frame, token_get_parts_const(tok));
+    if (frame->executor && frame->executor->expansion_error)
+        string_destroy(&result);
+    return result;
 }
 
 string_t *expand_assignment_value(miga_frame_t *frame, const token_t *tok)
