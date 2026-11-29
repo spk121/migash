@@ -109,4 +109,23 @@ assert_eq "A B" "$result" "expansions with space"
 result="${a}literal${b}"
 assert_eq "AliteralB" "$result" "expansions with literal between"
 
+
+# Pattern removal: the pattern is expanded, and quoted characters in it
+# match literally, even when the whole expansion is double-quoted
+x=abc
+assert_eq "bc" "${x#"a"}" "quoted pattern inside a double-quoted expansion"
+p='a*'
+assert_eq "bc" "${x#$p}" "unquoted parameter in a pattern keeps its pattern characters"
+assert_eq "abc" "${x#"$p"}" "quoted parameter in a pattern matches literally"
+assert_eq "a" "${x%%[bc]*}" "bracket expression in a pattern"
+x='*b'
+assert_eq "b" "${x#\*}" "backslash-quoted * matches literally"
+assert_eq "b" "${x#'*'}" "single-quoted * matches literally"
+assert_eq "*b" "${x#'?'}" "single-quoted ? does not match any character"
+HOME=/h
+x=/h/a
+assert_eq "/a" "${x#~}" "tilde expansion in a pattern"
+x="a b"
+assert_eq "b" "${x#a }" "blank in a pattern"
+
 finish_tests
