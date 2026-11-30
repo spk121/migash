@@ -124,4 +124,12 @@ assert_eq "yes" "$r" "jobs -p writes only the process group ID"
 result=$($SH -c '(exit 3) & sleep 0.3; jobs' 2>/dev/null)
 assert_eq "[1] + Done(3) ( exit 3 )" "$result" "a job that failed is listed as Done(code)"
 
+# wait: an operand that is not a process ID or job ID is an error (1-126),
+# not an unknown process (127)
+SH="${TEST_SHELL:-sh}"
+$SH -c 'wait notapid' 2>/dev/null
+st=$?
+case $st in 0|127) r=bad ;; *) [ "$st" -lt 127 ] && r=ok || r=bad ;; esac
+assert_eq "ok" "$r" "wait with an invalid operand fails with an error status"
+
 finish_tests

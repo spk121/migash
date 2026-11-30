@@ -4982,10 +4982,12 @@ static int builtin_wait_impl(miga_frame_t *frame, const strlist_t *args)
             /* Parse as PID */
             int endpos = 0;
             long pid = string_atol_at(arg_str, 0, &endpos);
-            if (endpos != string_length(arg_str))
+            if (endpos != string_length(arg_str) || endpos == 0 || pid <= 0)
             {
+                /* An error, not an unknown process: 127 is reserved for an
+                 * operand that names no process known to the shell */
                 fprintf(builtin_stderr(frame), "wait: %s: not a valid pid or job specification\n", target);
-                exit_status = 127;
+                exit_status = 2;
                 continue;
             }
             int result = wait_for_pid(frame, (intptr_t)pid, target);
