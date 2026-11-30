@@ -5647,6 +5647,19 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 }
 #endif
 
+/* Flush a builtin's output stream and report a write error (for example
+ * to a closed standard output). Returns 1 on error, 0 otherwise. */
+static int builtin_finish_output(FILE *out, const char *name)
+{
+    if (fflush(out) != 0 || ferror(out))
+    {
+        fprintf(stderr, "%s: write error: %s\n", name, strerror(errno ? errno : EIO));
+        clearerr(out);
+        return 1;
+    }
+    return 0;
+}
+
 /* ============================================================================
  * echo - Display a line of text
  * ============================================================================
@@ -5708,7 +5721,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
                         fputc('\b', out);
                         break;
                     case 'c':
-                        return 0; /* Stop printing */
+                        return builtin_finish_output(out, "echo"); /* Stop printing */
                     case 'e':
                         fputc('\033', out);
                         break; /* ESC */
@@ -5766,8 +5779,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
         fputc('\n', out);
     }
 
-    fflush(stdout);
-    return 0;
+    return builtin_finish_output(out, "echo");
 }
 
 /* ============================================================================
@@ -6187,7 +6199,8 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
         }
     }
 
-    fflush(out);
+    if (builtin_finish_output(out, "printf"))
+        exit_status = 1;
     return exit_status;
 }
 

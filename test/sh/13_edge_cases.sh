@@ -305,4 +305,14 @@ rm -f "$fr_file"
 assert_eq "A0H1" "$(printf '\101\60\1101')" "printf format \\ddd takes one to three octal digits"
 assert_eq "A A H1" "$(printf '%b %b %b' '\0101' '\101' '\1101')" "printf %b \\0ddd and \\ddd"
 
+
+# -----------------------------
+# echo and printf report write errors
+# -----------------------------
+echo foo >&- 2>/dev/null
+assert_eq "1" "$?" "echo to a closed standard output fails"
+printf x >&- 2>/dev/null
+assert_eq "1" "$?" "printf to a closed standard output fails"
+assert_eq "after" "$(echo after)" "output works again afterwards"
+
 finish_tests
