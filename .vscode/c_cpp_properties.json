@@ -26,7 +26,7 @@
             "compilerPath": "C:/cygwin64/bin/gcc.exe",
             "intelliSenseMode": "windows-gcc-x64",
             "defines": [
-                "MGSH_BUILD_SHARED"
+                "MIGA_BUILD_SHARED"
             ],
             "cStandard": "c23"
         }

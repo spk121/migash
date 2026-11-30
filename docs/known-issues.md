@@ -31,8 +31,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Code health
 
-- **Repository hygiene.** `.vscode/`, `.dir-locals.el` and the one-off
-  `tools/add_config_h.py` are committed.
 - **Flaky interactive test.** `interactive_prompts` (the end-of-file check
   under a `PS2` prompt) occasionally misses its 3-second waits, more often in
   the slower sanitizer build.
