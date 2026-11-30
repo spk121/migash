@@ -3,43 +3,51 @@
 Status: **proposal**. Nothing here is implemented beyond what the section
 "What exists today" lists.
 
-## Goal
+## Use cases
 
-libmigash.{so,dll} can be linked into another program (or another library)
-that supplies its own builtins, so that the migash interpreter serves as
+libmigash.{so,dll} can be linked into another program (or another library).
+There are two distinct ways to use it:
 
-- an **extension language**: the host registers builtins that expose its own
-  functionality, then runs scripts or command strings;
-- the **core of a new REPL**: the host owns the line editor and prompts and
-  feeds input to the interpreter;
-- a **customised shell**: the host overrides regular migash builtins (a `cd`
-  that also updates the host's state, an `echo` with extra behaviour), wraps
-  them, or removes them.
+1. **C builtins for a normal shell** (this document). The host adds new
+   regular builtins written in C, and may override, wrap or disable regular
+   migash builtins, as a C counterpart to defining shell functions. It then
+   launches the shell, which reads its input and writes its output exactly as
+   migash does: a script, `-c`, or an interactive session on the terminal.
+   This is a customised migash.
+2. **A C API for input and output** (TODO, see the last section). The host
+   sends commands and receives their output and status by function call, to
+   use migash as an extension language or as the engine of a new REPL. This
+   raises questions about redirection, descriptors, jobs and the terminal
+   that have to be thought through first, and is not part of this design.
 
-All builtins are registered **before the interpreter is launched**: between
-`exec_create()` and the first execution. Changes after that are allowed and
-take effect from the next command lookup, but registration before launch is
-the supported, documented path.
+## Concept of operations (use case 1)
 
-## Concept of operations
+1. **Create** an executor and configure it.
+2. **Define** new regular builtins in C; override, wrap or disable regular
+   migash builtins.
+3. **Launch** the shell, which then runs as migash does.
+4. **Destroy** the executor when the shell has finished.
 
-The documented way to embed migash, and the only one the reference
-documentation will describe:
+In the simplest form the host's `main` hands its command line to the same
+start-up code that migash's own `main` uses, with a callback that does step 2:
 
-1. **Create** an executor and configure it (shell name, provider name,
-   options).
-2. **Define** new regular builtins, override or disable regular migash
-   builtins.
-3. **Launch** the interpreter (`exec_setup_noninteractive()` or
-   `exec_setup_interactive()`).
-4. **Send input** by function call: a script or command string
-   (`exec_execute_command_string()`), or, for a REPL, one line at a time
-   (`exec_execute_command_string_partial()`).
-5. **Gather output** by function call: the standard output, standard error
-   and exit status of what ran come back to the host as data (see "Input and
-   output by function call"), rather than through the process's stdin,
-   stdout and stderr.
-6. **Destroy** the executor.
+```c
+#include <libmigash.h>
+
+static bool add_builtins(miga_exec_t *ex, void *context)
+{
+    return exec_define_builtins(ex, my_builtins, MY_BUILTIN_COUNT, NULL) == MIGA_BUILTIN_OK;
+}
+
+int main(int argc, char **argv)
+{
+    return exec_shell_main(argc, argv, add_builtins, NULL);
+}
+```
+
+All builtins are defined **before the shell is launched**. Changes after that
+are allowed and take effect from the next command lookup, but definition
+before launch is the supported, documented path.
 
 The other public headers (and the headers under `src/`) stay reachable; an
 embedding program that reaches into the interpreter's internals is not
@@ -72,8 +80,7 @@ prevented from doing so, but that is unsupported and undocumented.
      effort goes into sorting the rest: nothing stops an embedding program
      from using internals, but the documentation describes only the concept
      of operations above.
-6. **Input and output go through function calls.** The host sends commands
-   and receives their output and status as data.
+6. **The C API for input and output (use case 2) is deferred.**
 
 ## What exists today
 
@@ -125,10 +132,10 @@ free.
    host's `help`).
 8. **No versioning.** Nothing lets a host built against one libmigash detect
    an incompatible one.
-9. **No way to gather output by function call.** Commands write to the
-   process's descriptors 1 and 2; a host gets the exit status from
-   `exec_execute_command_string()` but must arrange redirections itself to see
-   the output (decision 6).
+9. **No start-up entry point for a host.** migash's command-line handling
+   lives in `src/main.c` and `src/shell.c`, which are part of the `migash`
+   program, not of the library; a host that wants the same start-up must copy
+   them.
 
 ## Proposed API
 
@@ -274,7 +281,191 @@ MIGA_API FILE *frame_stderr(miga_frame_t *frame);
 
 `builtin_stdin/stdout/stderr()` become wrappers of these.
 
-### `exec.h`: input and output by function call
+### `exec.h`: shell start-up for a host
+
+```c
+/* Called after the executor has been created and configured from the command
+ * line, before the shell is launched: the place to define builtins. Returning
+ * false ends start-up with status 2. */
+typedef bool (*exec_init_fn_t)(miga_exec_t *executor, void *context);
+
+/* migash's start-up: parse ARGV as migash does (options, -c, a script file,
+ * interactive mode), call INIT (may be NULL), launch the shell, and return its
+ * exit status. migash's own main() is just this call with INIT == NULL. */
+MIGA_API int exec_shell_main(int argc, char **argv, exec_init_fn_t init, void *context);
+```
+
+The code in `src/main.c` and `src/shell.c` moves into the library to
+implement it; `src/main.c` keeps only `main()`. A host that needs a different
+start-up still has `exec_create()`, the setters, `exec_setup_*()` and
+`exec_execute_stream()`.
+
+## How it fits together
+
+### Two layers with tombstones
+
+The builtin store holds, per name, one of:
+
+- a **host definition** (function, user data, free callback, provider,
+  synopsis);
+- a **disabled marker**;
+- nothing, in which case the **migash table** answers.
+
+Lookup: host definition, else (unless disabled) the migash table, else not a
+builtin. Setup no longer copies the migash builtins into the store, so the
+order of registration and setup stops mattering (gap 1). `nobuiltins` becomes
+"the migash table does not answer, except for the special builtins", since a
+shell without `exit`, `set` or `trap` is not a POSIX shell.
+
+Every operation that would change a special builtin checks the migash table
+first and fails with `MIGA_BUILTIN_SPECIAL`.
+
+The dispatcher calls a host definition as `fn(frame, args, user_data)` and a
+migash builtin as `fn(frame, args)`, both through `builtin_run()`.
+
+### `type` and `command -V`
+
+| What NAME is | Output |
+|---|---|
+| a migash builtin | `cd is a shell builtin` (unchanged) |
+| a host builtin with a provider | `hello is a shell builtin (myapp)` |
+| a host builtin, no provider anywhere | `hello is a shell builtin` |
+| a disabled builtin | whatever the name resolves to next (function, file, not found) |
+
+`command -v NAME` prints just `NAME` for any builtin, as now.
+
+### Lifecycle for a host
+
+With `exec_shell_main()` (above), the host only writes the callback. Without
+it, by hand:
+
+```c
+#include <libmigash.h>
+
+exec_library_init();
+if (exec_builtin_api_version() != MIGA_BUILTIN_API_VERSION)
+    die("libmigash builtin ABI mismatch");
+
+miga_exec_t *ex = exec_create();
+exec_set_shell_name_cstr(ex, "myapp");
+exec_set_builtin_provider_cstr(ex, "myapp");
+exec_set_args_cstr(ex, argc, argv);
+
+static const miga_builtin_def_t defs[] = {
+    {.struct_size = sizeof(miga_builtin_def_t), .name = "hello", .fn = hello_fn,
+     .user_data = &app, .synopsis = "hello [name]"},
+    {.struct_size = sizeof(miga_builtin_def_t), .name = "cd", .fn = app_cd_fn,
+     .user_data = &app, .flags = MIGA_BUILTIN_FLAG_REPLACE},
+};
+size_t bad;
+if (exec_define_builtins(ex, defs, 2, &bad) != MIGA_BUILTIN_OK)
+    die("bad builtin definition %zu", bad);
+exec_disable_builtin(ex, "ulimit");      /* regular: allowed */
+/* exec_disable_builtin(ex, "exec") would return MIGA_BUILTIN_SPECIAL */
+
+exec_setup_noninteractive(ex);           /* or exec_setup_interactive() */
+exec_execute_stream(ex, script_fp);      /* the shell reads and runs its input */
+
+exec_destroy(&ex);                       /* calls the free callbacks */
+exec_library_shutdown();
+```
+
+with an override that wraps the original:
+
+```c
+static int app_cd_fn(miga_frame_t *frame, strlist_t *args, void *user_data)
+{
+    int status = exec_call_default_builtin(frame, args);
+    if (status == 0)
+        app_notify_cwd_changed(user_data);
+    return status;
+}
+```
+
+## Contract for builtin implementations
+
+- `args` holds the expanded words; `args[0]` is the name used to invoke it.
+  The list belongs to the shell.
+- Write output to `frame_stdout(frame)` and diagnostics to
+  `frame_stderr(frame)`. The executor flushes standard output afterwards and
+  turns a write error into status 1 with a diagnostic.
+- Return the exit status: 0 for success, 1 for failure, 2 for a usage error
+  (`EXEC_EXIT_*` in `type_pub.h`). Host builtins are regular builtins, so an
+  error never ends the shell by itself, prefix assignments do not persist
+  after them, and a shell function of the same name is found first
+  (XCU 2.9.1.1).
+- Use `exec_request_exit()` to end the shell. Never call `exit()` or
+  `longjmp` out of a builtin.
+- A builtin may run shell code with `frame_execute_string()`; the interpreter
+  is re-entrant in that sense.
+- In a pipeline, a subshell or a background job the builtin runs in a forked
+  child: changes to the host's own memory are not seen by the parent, and the
+  free callback is not called there.
+- Single-threaded, one interpreter per process: call into the interpreter
+  only from the thread that runs it.
+
+## Name rules
+
+- A name that is a reserved word, or contains `/`, `=`, blanks or quoting
+  characters, is rejected: it could never be invoked as a builtin.
+- A POSIX special builtin's name is rejected for every change.
+- Replacing an existing regular builtin needs `MIGA_BUILTIN_FLAG_REPLACE`,
+  so an accidental clash is reported instead of silently changing `cd`.
+
+## Implementation plan (use case 1)
+
+Each step is a separate, testable change.
+
+1. **Defaults no longer overwrite host builtins; special builtins are
+   protected.** Introduce the migash table and the two-layer lookup with
+   tombstones; setup stops copying defaults; `exec_register_builtin()` and
+   `exec_unregister_builtin()` refuse special builtins. A ctest links a small
+   host against the library, overrides `echo` before setup, checks that the
+   override runs, and checks that replacing `exit` fails.
+2. **Public streams:** `frame_stdin/stdout/stderr`.
+3. **Extended definitions:** `miga_builtin_def_t`, `exec_define_builtin[s]`,
+   status codes, name validation, user data and free callbacks (called on
+   replace, remove and `exec_destroy`).
+4. **Disable / restore**, and `nobuiltins` in terms of the migash table
+   (keeping the special builtins).
+5. **Provider names in `type` and `command -V`.**
+6. **Wrappers and listing:** `exec_get_default_builtin`,
+   `exec_call_default_builtin`, `exec_for_each_builtin`.
+7. **Library and version:** `exec_library_init/shutdown`,
+   `exec_builtin_api_version`.
+8. **Start-up entry point:** `exec_shell_main()`, with `src/main.c` reduced
+   to a call of it.
+9. **An example host** under `examples/embed/`, built and run by ctest, and
+   this document turned into reference documentation.
+
+## TODO: a C API for input and output (use case 2)
+
+Not designed yet. The host would send commands and receive their output and
+exit status by function call instead of through the process's standard
+streams. Questions to settle first:
+
+- **Descriptors.** Who owns descriptors 0, 1 and 2 while the interpreter
+  runs, and are they restored between calls? What happens to a host that
+  uses its own stdout meanwhile?
+- **Redirection.** How do the shell's own redirections (`>file`, `2>&1`,
+  `exec >file`, which lasts beyond one command) combine with capture? Does
+  `exec >file` in one call affect the next?
+- **External commands.** They write to descriptors, not to the shell's
+  `FILE *`s: capturing them needs descriptor-level redirection (POSIX, UCRT)
+  and is impossible with `system()` in the ISO C build.
+- **Jobs.** A background job started in one call outlives it: where does its
+  output go after the call returns? Is job control (process groups, the
+  terminal) disabled for a host without a terminal?
+- **Signals.** Who handles SIGINT and SIGCHLD: the host or the interpreter?
+- **Input.** What does a command that reads standard input (`read`, `cat`)
+  get: a string from the host, the process's stdin, or nothing?
+- **Whole result or streaming.** Is collecting a call's output at the end
+  enough, or does a REPL need output delivered as it is written (pipes that
+  the executor services while it waits for commands)?
+- **Interactive features.** Prompts, `ignoreeof`, `PS2` continuation and
+  history in a host-owned REPL.
+
+#### A first idea (not adopted)
 
 ```c
 typedef enum exec_capture_flags_t
@@ -333,162 +524,3 @@ How capture works:
   what it writes after the call returns is not captured.
 - Job control is off during a captured call: there is no terminal to give to
   a foreground job.
-
-## How it fits together
-
-### Two layers with tombstones
-
-The builtin store holds, per name, one of:
-
-- a **host definition** (function, user data, free callback, provider,
-  synopsis);
-- a **disabled marker**;
-- nothing, in which case the **migash table** answers.
-
-Lookup: host definition, else (unless disabled) the migash table, else not a
-builtin. Setup no longer copies the migash builtins into the store, so the
-order of registration and setup stops mattering (gap 1). `nobuiltins` becomes
-"the migash table does not answer, except for the special builtins", since a
-shell without `exit`, `set` or `trap` is not a POSIX shell.
-
-Every operation that would change a special builtin checks the migash table
-first and fails with `MIGA_BUILTIN_SPECIAL`.
-
-The dispatcher calls a host definition as `fn(frame, args, user_data)` and a
-migash builtin as `fn(frame, args)`, both through `builtin_run()`.
-
-### `type` and `command -V`
-
-| What NAME is | Output |
-|---|---|
-| a migash builtin | `cd is a shell builtin` (unchanged) |
-| a host builtin with a provider | `hello is a shell builtin (myapp)` |
-| a host builtin, no provider anywhere | `hello is a shell builtin` |
-| a disabled builtin | whatever the name resolves to next (function, file, not found) |
-
-`command -v NAME` prints just `NAME` for any builtin, as now.
-
-### Lifecycle for a host
-
-```c
-#include <libmigash.h>
-
-exec_library_init();
-if (exec_builtin_api_version() != MIGA_BUILTIN_API_VERSION)
-    die("libmigash builtin ABI mismatch");
-
-miga_exec_t *ex = exec_create();
-exec_set_shell_name_cstr(ex, "myapp");
-exec_set_builtin_provider_cstr(ex, "myapp");
-
-static const miga_builtin_def_t defs[] = {
-    {.struct_size = sizeof(miga_builtin_def_t), .name = "hello", .fn = hello_fn,
-     .user_data = &app, .synopsis = "hello [name]"},
-    {.struct_size = sizeof(miga_builtin_def_t), .name = "cd", .fn = app_cd_fn,
-     .user_data = &app, .flags = MIGA_BUILTIN_FLAG_REPLACE},
-};
-size_t bad;
-if (exec_define_builtins(ex, defs, 2, &bad) != MIGA_BUILTIN_OK)
-    die("bad builtin definition %zu", bad);
-exec_disable_builtin(ex, "ulimit");      /* regular: allowed */
-/* exec_disable_builtin(ex, "exec") would return MIGA_BUILTIN_SPECIAL */
-
-exec_setup_noninteractive(ex);           /* or exec_setup_interactive() */
-
-/* extension language: send a script, get its output and status back */
-exec_capture_t r;
-exec_execute_command_string_captured(ex, script_text, NULL, EXEC_CAPTURE_BOTH, &r);
-app_show(string_cstr(r.out), string_cstr(r.err), r.exit_status);
-exec_capture_clear(&r);
-
-/* or a REPL: in the host's loop, one line at a time */
-while (app_read_line(&line, prompt_for(ex)))
-    if (exec_execute_line_captured(ex, line, EXEC_CAPTURE_BOTH, &r) != MIGA_EXEC_STATUS_INCOMPLETE)
-    {
-        app_show(string_cstr(r.out), string_cstr(r.err), r.exit_status);
-        exec_capture_clear(&r);
-    }
-
-exec_destroy(&ex);                       /* calls the free callbacks */
-exec_library_shutdown();
-```
-
-with an override that wraps the original:
-
-```c
-static int app_cd_fn(miga_frame_t *frame, strlist_t *args, void *user_data)
-{
-    int status = exec_call_default_builtin(frame, args);
-    if (status == 0)
-        app_notify_cwd_changed(user_data);
-    return status;
-}
-```
-
-## Contract for builtin implementations
-
-- `args` holds the expanded words; `args[0]` is the name used to invoke it.
-  The list belongs to the shell.
-- Write output to `frame_stdout(frame)` and diagnostics to
-  `frame_stderr(frame)`. The executor flushes standard output afterwards and
-  turns a write error into status 1 with a diagnostic.
-- Return the exit status: 0 for success, 1 for failure, 2 for a usage error
-  (`EXEC_EXIT_*` in `type_pub.h`). Host builtins are regular builtins, so an
-  error never ends the shell by itself, prefix assignments do not persist
-  after them, and a shell function of the same name is found first
-  (XCU 2.9.1.1).
-- Use `exec_request_exit()` to end the shell. Never call `exit()` or
-  `longjmp` out of a builtin.
-- A builtin may run shell code with `frame_execute_string()`; the interpreter
-  is re-entrant in that sense.
-- In a pipeline, a subshell or a background job the builtin runs in a forked
-  child: changes to the host's own memory are not seen by the parent, and the
-  free callback is not called there.
-- Single-threaded, one interpreter per process: call into the interpreter
-  only from the thread that runs it.
-
-## Name rules
-
-- A name that is a reserved word, or contains `/`, `=`, blanks or quoting
-  characters, is rejected: it could never be invoked as a builtin.
-- A POSIX special builtin's name is rejected for every change.
-- Replacing an existing regular builtin needs `MIGA_BUILTIN_FLAG_REPLACE`,
-  so an accidental clash is reported instead of silently changing `cd`.
-
-## Implementation plan
-
-Each step is a separate, testable change.
-
-1. **Defaults no longer overwrite host builtins; special builtins are
-   protected.** Introduce the migash table and the two-layer lookup with
-   tombstones; setup stops copying defaults; `exec_register_builtin()` and
-   `exec_unregister_builtin()` refuse special builtins. Add a ctest that links
-   a small host against the library, overrides `echo` before setup, checks
-   that the override runs, and checks that replacing `exit` fails.
-2. **Public streams:** `frame_stdin/stdout/stderr`.
-3. **Extended definitions:** `miga_builtin_def_t`, `exec_define_builtin[s]`,
-   status codes, name validation, user data and free callbacks (called on
-   replace, remove and `exec_destroy`).
-4. **Disable / restore**, and `nobuiltins` in terms of the migash table
-   (keeping the special builtins).
-5. **Provider names in `type` and `command -V`.**
-6. **Wrappers and listing:** `exec_get_default_builtin`,
-   `exec_call_default_builtin`, `exec_for_each_builtin`.
-7. **Library and version:** `exec_library_init/shutdown`,
-   `exec_builtin_api_version`.
-8. **Input and output by function call:**
-   `exec_execute_command_string_captured`, `exec_execute_line_captured`,
-   `exec_set_standard_fds`.
-9. **An example host** under `examples/embed/` (an extension-language use
-   and a minimal REPL), built and run by ctest, and this document turned into
-   reference documentation.
-
-## Open questions
-
-1. Is capture to temporary files acceptable, or should output also be
-   delivered incrementally (a callback receiving data as it is written)? That
-   needs pipes read while commands run, which the executor's waits would have
-   to service; `exec_set_standard_fds()` covers a host that wants to read as
-   output arrives.
-2. Should standard input default to an empty input (as proposed) or to the
-   process's standard input when INPUT is NULL?
