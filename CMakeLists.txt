@@ -516,6 +516,25 @@ foreach(test_src ${MIGASH_UNIT_TEST_SOURCES})
     )
 endforeach()
 
+# Embedding tests: host programs that use only the public header and link
+# against the library, as a program embedding libmigash would.
+set(MIGASH_EMBED_TEST_SOURCES
+    test/embed/test_embed_builtins_ctest.c
+)
+foreach(test_src ${MIGASH_EMBED_TEST_SOURCES})
+    get_filename_component(test_name ${test_src} NAME_WE)
+    add_executable(${test_name} ${test_src} $<TARGET_OBJECTS:ctest_obj>)
+    target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test/ctest)
+    target_link_libraries(${test_name} PRIVATE migash_lib)
+    set_target_properties(${test_name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test)
+    add_test(NAME ${test_name} COMMAND ${test_name} WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test)
+    set_tests_properties(${test_name} PROPERTIES
+        FAIL_REGULAR_EXPRESSION "not ok|\\b(Bail out!|Bailout!)\\b"
+        PASS_REGULAR_EXPRESSION "ok"
+        TIMEOUT 60
+    )
+endforeach()
+
 # End-to-end shell tests: run the POSIX conformance scripts under the built shell.
 # These need a POSIX sh to drive the runner and a shell that can fork, so they
 # are registered for the POSIX configuration on UNIX only.

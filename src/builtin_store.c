@@ -419,74 +419,95 @@ int builtin_run(miga_frame_t *frame, miga_builtin_fn_t fn, const char *name, str
 
 #include "builtins.h"
 
+/* The migash builtins. Installed into an executor's store at setup, except
+ * where the host has already defined a builtin of the same name; also the
+ * reference for which names are POSIX special builtins, which a host can
+ * never replace or remove. */
+static const builtin_default_t builtin_defaults[] = {
+    /* -- POSIX special builtins ------------------------------------------- */
+    {"break", (miga_builtin_fn_t)builtin_break, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {":", (miga_builtin_fn_t)builtin_colon, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"continue", (miga_builtin_fn_t)builtin_continue, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {".", (miga_builtin_fn_t)builtin_dot, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"eval", (miga_builtin_fn_t)builtin_eval, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"exec", (miga_builtin_fn_t)builtin_exec, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"exit", (miga_builtin_fn_t)builtin_exit, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"export", (miga_builtin_fn_t)builtin_export, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"readonly", (miga_builtin_fn_t)builtin_readonly, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"return", (miga_builtin_fn_t)builtin_return, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"set", (miga_builtin_fn_t)builtin_set, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"shift", (miga_builtin_fn_t)builtin_shift, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"times", (miga_builtin_fn_t)builtin_times, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"trap", (miga_builtin_fn_t)builtin_trap, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    {"unset", (miga_builtin_fn_t)builtin_unset, MIGA_BUILTIN_CATEGORY_SPECIAL},
+    /* -- Regular builtins ------------------------------------------------- */
+    {"cd", (miga_builtin_fn_t)builtin_cd, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"pwd", (miga_builtin_fn_t)builtin_pwd, MIGA_BUILTIN_CATEGORY_REGULAR},
+#ifdef MIGA_UCRT_API
+    /* Windows has no ls(1); provide a minimal one */
+    {"ls", (miga_builtin_fn_t)builtin_ls, MIGA_BUILTIN_CATEGORY_REGULAR},
+#endif
+    {"echo", (miga_builtin_fn_t)builtin_echo, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"printf", (miga_builtin_fn_t)builtin_printf, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"[", (miga_builtin_fn_t)builtin_bracket, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"test", (miga_builtin_fn_t)builtin_test, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"alias", (miga_builtin_fn_t)builtin_alias, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"unalias", (miga_builtin_fn_t)builtin_unalias, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"getopts", (miga_builtin_fn_t)builtin_getopts, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"jobs", (miga_builtin_fn_t)builtin_jobs, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"kill", (miga_builtin_fn_t)builtin_kill, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"wait", (miga_builtin_fn_t)builtin_wait, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"read", (miga_builtin_fn_t)builtin_read, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"command", (miga_builtin_fn_t)builtin_command, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"type", (miga_builtin_fn_t)builtin_type, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"hash", (miga_builtin_fn_t)builtin_hash, MIGA_BUILTIN_CATEGORY_REGULAR},
+#ifdef MIGA_POSIX_API
+    {"ulimit", (miga_builtin_fn_t)builtin_ulimit, MIGA_BUILTIN_CATEGORY_REGULAR},
+#endif
+#ifdef MIGA_POSIX_API
+    {"umask", (miga_builtin_fn_t)builtin_umask, MIGA_BUILTIN_CATEGORY_REGULAR},
+#endif
+    {"fg", (miga_builtin_fn_t)builtin_fg, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"bg", (miga_builtin_fn_t)builtin_bg, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"basename", (miga_builtin_fn_t)builtin_basename, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"dirname", (miga_builtin_fn_t)builtin_dirname, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"true", (miga_builtin_fn_t)builtin_true, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"false", (miga_builtin_fn_t)builtin_false, MIGA_BUILTIN_CATEGORY_REGULAR},
+    /* -- miga extensions -------------------------------------------------- */
+    {"miga_dirnamevar", (miga_builtin_fn_t)builtin_miga_dirnamevar, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"miga_printfvar", (miga_builtin_fn_t)builtin_miga_printfvar, MIGA_BUILTIN_CATEGORY_REGULAR},
+    {"miga_cat", (miga_builtin_fn_t)builtin_miga_cat, MIGA_BUILTIN_CATEGORY_REGULAR},
+};
+
+const builtin_default_t *builtin_default_find(const char *name)
+{
+    if (!name)
+        return NULL;
+    for (size_t i = 0; i < sizeof builtin_defaults / sizeof builtin_defaults[0]; i++)
+        if (strcmp(builtin_defaults[i].name, name) == 0)
+            return &builtin_defaults[i];
+    return NULL;
+}
+
+bool builtin_is_special_name(const char *name)
+{
+    const builtin_default_t *d = builtin_default_find(name);
+    return d && d->category == MIGA_BUILTIN_CATEGORY_SPECIAL;
+}
+
 bool builtins_init_default(builtin_store_t *store)
 {
     if (!store)
         return false;
 
     bool ok = true;
-
-    /* -- POSIX special builtins ------------------------------------------- */
-    ok = ok && builtin_store_set(store, "break", (miga_builtin_fn_t)builtin_break, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, ":", (miga_builtin_fn_t)builtin_colon, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok =
-        ok && builtin_store_set(store, "continue", (miga_builtin_fn_t)builtin_continue, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, ".", (miga_builtin_fn_t)builtin_dot, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "eval", (miga_builtin_fn_t)builtin_eval, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "exec", (miga_builtin_fn_t)builtin_exec, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "exit", (miga_builtin_fn_t)builtin_exit, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "export", (miga_builtin_fn_t)builtin_export, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok =
-        ok && builtin_store_set(store, "readonly", (miga_builtin_fn_t)builtin_readonly, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "return", (miga_builtin_fn_t)builtin_return, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "set", (miga_builtin_fn_t)builtin_set, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "shift", (miga_builtin_fn_t)builtin_shift, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "times", (miga_builtin_fn_t)builtin_times, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "trap", (miga_builtin_fn_t)builtin_trap, MIGA_BUILTIN_CATEGORY_SPECIAL);
-    ok = ok && builtin_store_set(store, "unset", (miga_builtin_fn_t)builtin_unset, MIGA_BUILTIN_CATEGORY_SPECIAL);
-
-    /* -- Regular builtins ------------------------------------------------- */
-    ok = ok && builtin_store_set(store, "cd", (miga_builtin_fn_t)builtin_cd, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "pwd", (miga_builtin_fn_t)builtin_pwd, MIGA_BUILTIN_CATEGORY_REGULAR);
-#ifdef MIGA_UCRT_API
-    /* Windows has no ls(1); provide a minimal one */
-    ok = ok && builtin_store_set(store, "ls", (miga_builtin_fn_t)builtin_ls, MIGA_BUILTIN_CATEGORY_REGULAR);
-#endif
-    ok = ok && builtin_store_set(store, "echo", (miga_builtin_fn_t)builtin_echo, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "printf", (miga_builtin_fn_t)builtin_printf, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "[", (miga_builtin_fn_t)builtin_bracket, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "test", (miga_builtin_fn_t)builtin_test, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "alias", (miga_builtin_fn_t)builtin_alias, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "unalias", (miga_builtin_fn_t)builtin_unalias, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "getopts", (miga_builtin_fn_t)builtin_getopts, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "jobs", (miga_builtin_fn_t)builtin_jobs, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "kill", (miga_builtin_fn_t)builtin_kill, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "wait", (miga_builtin_fn_t)builtin_wait, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "read", (miga_builtin_fn_t)builtin_read, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "command", (miga_builtin_fn_t)builtin_command, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "type", (miga_builtin_fn_t)builtin_type, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "hash", (miga_builtin_fn_t)builtin_hash, MIGA_BUILTIN_CATEGORY_REGULAR);
-#ifdef MIGA_POSIX_API
-    ok = ok && builtin_store_set(store, "ulimit", (miga_builtin_fn_t)builtin_ulimit, MIGA_BUILTIN_CATEGORY_REGULAR);
-#endif
-#ifdef MIGA_POSIX_API
-    ok = ok && builtin_store_set(store, "umask", (miga_builtin_fn_t)builtin_umask, MIGA_BUILTIN_CATEGORY_REGULAR);
-#endif
-    ok = ok && builtin_store_set(store, "fg", (miga_builtin_fn_t)builtin_fg, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "bg", (miga_builtin_fn_t)builtin_bg, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok =
-        ok && builtin_store_set(store, "basename", (miga_builtin_fn_t)builtin_basename, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "dirname", (miga_builtin_fn_t)builtin_dirname, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "true", (miga_builtin_fn_t)builtin_true, MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "false", (miga_builtin_fn_t)builtin_false, MIGA_BUILTIN_CATEGORY_REGULAR);
-
-    /* -- miga extensions -------------------------------------------------- */
-    ok = ok && builtin_store_set(store, "miga_dirnamevar", (miga_builtin_fn_t)builtin_miga_dirnamevar,
-                                 MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok = ok && builtin_store_set(store, "miga_printfvar", (miga_builtin_fn_t)builtin_miga_printfvar,
-                                 MIGA_BUILTIN_CATEGORY_REGULAR);
-    ok =
-        ok && builtin_store_set(store, "miga_cat", (miga_builtin_fn_t)builtin_miga_cat, MIGA_BUILTIN_CATEGORY_REGULAR);
-
+    for (size_t i = 0; i < sizeof builtin_defaults / sizeof builtin_defaults[0]; i++)
+    {
+        const builtin_default_t *d = &builtin_defaults[i];
+        /* a builtin the host defined before setup keeps its definition */
+        if (builtin_store_has(store, d->name))
+            continue;
+        ok = builtin_store_set(store, d->name, d->fn, d->category) && ok;
+    }
     return ok;
 }

@@ -201,12 +201,23 @@ int builtin_run(miga_frame_t *frame, miga_builtin_fn_t fn, const char *name, str
  * Default Builtin Registration
  * ============================================================================ */
 
-/**
- * Register all built-in commands (special and regular) into the given store.
- *
- * @param store  The builtin store to populate.
- * @return true if all builtins were registered successfully, false on failure.
- */
+/* A migash builtin, as listed in the library's table of defaults. */
+typedef struct builtin_default_t
+{
+    const char *name;
+    miga_builtin_fn_t fn;
+    miga_builtin_category_t category;
+} builtin_default_t;
+
+/* The migash builtin NAME, or NULL if migash has none by that name. */
+const builtin_default_t *builtin_default_find(const char *name);
+
+/* True when NAME is a POSIX special builtin (which a host cannot replace or
+ * remove). */
+bool builtin_is_special_name(const char *name);
+
+/* Install the migash builtins into STORE, leaving alone any name that is
+ * already there (a builtin the host defined before setup). */
 bool builtins_init_default(builtin_store_t *store);
 
 #endif /* BUILTIN_STORE_H */

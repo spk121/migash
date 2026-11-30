@@ -884,13 +884,10 @@ bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_bu
             return false;
     }
 
-    /* Map the public enum to the internal enum.  The values are
-       deliberately kept in sync (both start at 0 for SPECIAL), but
-       we do an explicit conversion for type safety. */
     miga_builtin_category_t internal_cat =
         (category == MIGA_BUILTIN_CATEGORY_SPECIAL) ? MIGA_BUILTIN_CATEGORY_SPECIAL : MIGA_BUILTIN_CATEGORY_REGULAR;
 
-    return builtin_store_set(executor->builtins, name, (miga_builtin_fn_t)fn, internal_cat);
+    return builtin_store_set(executor->builtins, name, fn, internal_cat);
 }
 
 bool exec_unregister_builtin_cstr(miga_exec_t *executor, const char *name)
@@ -1063,9 +1060,8 @@ static miga_exec_status_t exec_setup_core(miga_exec_t *e, bool interactive)
         e->builtins = builtin_store_create();
     }
 
-    /* Register the default set of builtin commands unless suppressed.
-     * builtins_init_default uses builtin_store_set which replaces duplicates,
-     * so this is safe even if the caller pre-registered some builtins. */
+    /* Register the default set of builtin commands unless suppressed. A
+     * builtin the host registered before setup keeps its definition. */
     if (!e->nobuiltins)
     {
         builtins_init_default(e->builtins);

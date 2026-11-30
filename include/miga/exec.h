@@ -278,7 +278,10 @@ MIGA_API miga_frame_t *exec_get_current_frame(const miga_exec_t *executor);
 /**
  * Register a builtin command.
  *
- * If a builtin with the given name already exists it is replaced.
+ * If a builtin with the given name already exists it is replaced. A builtin
+ * registered before setup (exec_setup_interactive() or
+ * exec_setup_noninteractive()) keeps its definition: setup does not install
+ * the migash builtin of the same name over it.
  *
  * @param executor  The executor.
  * @param name      The command name (e.g. "cd", "export", "myfunc").
