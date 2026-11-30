@@ -28,4 +28,9 @@ assert_eq 'a\b' "$(basename 'a\b')" "basename does not treat backslash as a sepa
 assert_eq '.' "$(dirname 'x\y')" "dirname does not treat backslash as a separator"
 assert_eq '/p' "$(dirname '/p/q\r')" "dirname keeps a backslash inside the last component"
 
+# printf: a leading -- is discarded (XCU 1.4: utilities with no options)
+assert_eq 'x' "$(printf -- '%s\n' x)" "printf discards a leading --"
+assert_eq '--' "$(printf -- --)" "printf -- -- prints --"
+assert_eq '--|a' "$(printf '%s|%s' -- a)" "printf does not discard -- as an argument"
+
 finish_tests

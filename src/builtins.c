@@ -6191,8 +6191,20 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    const char *format = string_cstr(strlist_at(args, 1));
-    int arg_index = 2; /* Start of actual arguments */
+    /* printf takes no options, but must discard a leading "--" (XCU 1.4) */
+    int fmt_index = 1;
+    if (strcmp(string_cstr(strlist_at(args, 1)), "--") == 0)
+    {
+        fmt_index = 2;
+        if (argc < 3)
+        {
+            frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
+            return 2;
+        }
+    }
+
+    const char *format = string_cstr(strlist_at(args, fmt_index));
+    int arg_index = fmt_index + 1; /* Start of actual arguments */
     int stop_output = 0;
     int exit_status = 0;
 
