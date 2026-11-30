@@ -529,6 +529,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
 
     miga_exec_t *executor = frame->executor;
     miga_exec_status_t status = MIGA_EXEC_STATUS_OK;
+    /* Taken before any expansion, so a command substitution's child does
+     * not inherit it */
+    bool exec_in_place = executor->exec_in_place_pending;
+    executor->exec_in_place_pending = false;
 
     const token_list_t *word_tokens = node->data.simple_command.words;
     const token_list_t *assign_tokens = node->data.simple_command.assignments;
@@ -946,7 +950,9 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
 
         fflush(stdout);
         fflush(stderr);
-        pid_t pid = fork();
+        /* The last thing a forked subshell does: run the command in this
+         * process rather than in a child of it */
+        pid_t pid = exec_in_place ? 0 : fork();
         if (pid == -1)
         {
             exec_set_error_printf(executor, "fork failed: %s", strerror(errno));

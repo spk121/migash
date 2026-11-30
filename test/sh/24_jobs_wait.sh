@@ -132,4 +132,12 @@ st=$?
 case $st in 0|127) r=bad ;; *) [ "$st" -lt 127 ] && r=ok || r=bad ;; esac
 assert_eq "ok" "$r" "wait with an invalid operand fails with an error status"
 
+# $! is the process ID of the background command itself, so a signal sent
+# to it reaches the command (not an intermediate shell)
+result=$($SH -c 'sleep 5 & p=$!; sleep 0.2; ps -o comm= -p "$p"; kill "$p"; wait "$p"; echo "st=$?"' 2>/dev/null)
+assert_eq "sleep
+st=143" "$result" "\$! is the background command's own process"
+result=$($SH -c '(sleep 5) & p=$!; sleep 0.2; ps -o comm= -p "$p"; kill "$p"; wait "$p"' 2>/dev/null)
+assert_eq "sleep" "$result" "\$! of a one-command subshell in the background is the command"
+
 finish_tests

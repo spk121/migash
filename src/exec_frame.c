@@ -1155,6 +1155,37 @@ fail:
 
 #endif
 
+#ifdef MIGA_POSIX_API
+/* True when BODY is just one simple command or subshell: possibly inside a
+ * one-item command list that does not put it in the background, or a
+ * one-command pipeline that does not negate it. A forked subshell with such a
+ * body can let that command take over its process. */
+static bool body_is_single_command(const ast_node_t *body)
+{
+    while (body)
+    {
+        if (body->type == AST_SIMPLE_COMMAND || body->type == AST_SUBSHELL)
+            return true;
+        if (body->type == AST_COMMAND_LIST)
+        {
+            if (ast_node_list_size(body->data.command_list.items) != 1 ||
+                cmd_separator_list_get(body->data.command_list.separators, 0) == CMD_EXEC_BACKGROUND)
+                return false;
+            body = ast_node_list_get(body->data.command_list.items, 0);
+        }
+        else if (body->type == AST_PIPELINE)
+        {
+            if (body->data.pipeline.is_negated || ast_node_list_size(body->data.pipeline.commands) != 1)
+                return false;
+            body = ast_node_list_get(body->data.pipeline.commands, 0);
+        }
+        else
+            return false;
+    }
+    return false;
+}
+#endif
+
 /**
  * Main entry point for frame execution.
  */
@@ -1166,8 +1197,16 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
     const exec_frame_policy_t *policy = &EXEC_FRAME_POLICIES[type];
     exec_frame_execute_result_t result = {0};
 
+    /* A forked subshell whose last act is this subshell runs it in its own
+     * process instead of in a further child */
+    bool take_over_process = false;
+#ifdef MIGA_POSIX_API
+    take_over_process = exec->exec_in_place_pending && type == EXEC_FRAME_SUBSHELL;
+    exec->exec_in_place_pending = false;
+#endif
+
     /* Handle forking if required */
-    if (policy->process.forks)
+    if (policy->process.forks && !take_over_process)
     {
 #ifdef MIGA_POSIX_API
         fflush(stdout);
@@ -1243,6 +1282,15 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
         /* Continue without forking */
 #endif
     }
+
+#ifdef MIGA_POSIX_API
+    /* In a forked subshell (or one that took over a process) whose body is a
+     * single command, let that command take over this process too */
+    if (policy->process.forks)
+        exec->exec_in_place_pending = (type == EXEC_FRAME_SUBSHELL || type == EXEC_FRAME_BACKGROUND_JOB) &&
+                                      params && !params->redirections && params->body &&
+                                      body_is_single_command(params->body);
+#endif
 
     /* Create and initialize the frame */
     miga_frame_t *frame = exec_frame_push(parent, type, exec, params);
