@@ -6140,7 +6140,9 @@ static bool test_is_unary_op(const char *s)
 
 static bool test_is_binary_op(const char *s)
 {
-    return strcmp(s, "=") == 0 || strcmp(s, "!=") == 0 || strcmp(s, "-eq") == 0 ||
+    return strcmp(s, "=") == 0 || strcmp(s, "!=") == 0 || strcmp(s, "<") == 0 ||
+           strcmp(s, ">") == 0 || strcmp(s, "-ef") == 0 || strcmp(s, "-nt") == 0 ||
+           strcmp(s, "-ot") == 0 || strcmp(s, "-eq") == 0 ||
            strcmp(s, "-ne") == 0 || strcmp(s, "-gt") == 0 || strcmp(s, "-ge") == 0 ||
            strcmp(s, "-lt") == 0 || strcmp(s, "-le") == 0;
 }
@@ -6255,6 +6257,27 @@ static bool test_binary(test_parser_t *p, const char *a, const char *op, const c
         return strcmp(a, b) == 0;
     if (strcmp(op, "!=") == 0)
         return strcmp(a, b) != 0;
+    /* POSIX.1-2024: string order in the collation sequence of the locale */
+    if (strcmp(op, "<") == 0)
+        return strcoll(a, b) < 0;
+    if (strcmp(op, ">") == 0)
+        return strcoll(a, b) > 0;
+    if (strcmp(op, "-ef") == 0 || strcmp(op, "-nt") == 0 || strcmp(op, "-ot") == 0)
+    {
+#if defined(MIGA_POSIX_API) || defined(MIGA_UCRT_API)
+        struct stat sa, sb;
+        bool has_a = stat(a, &sa) == 0;
+        bool has_b = stat(b, &sb) == 0;
+        if (op[1] == 'e') /* same file: same device and file serial number */
+            return has_a && has_b && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+        if (op[1] == 'n') /* newer: a exists and b does not, or a is newer */
+            return has_a && (!has_b || sa.st_mtime > sb.st_mtime);
+        /* older: b exists and a does not, or a is older */
+        return has_b && (!has_a || sa.st_mtime < sb.st_mtime);
+#else
+        return false;
+#endif
+    }
 
     long x, y;
     if (!test_parse_int(a, &x) || !test_parse_int(b, &y))
