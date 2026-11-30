@@ -113,7 +113,9 @@ MIGA_API void exec_destroy(miga_exec_t **executor);
 /* ── Startup environment ─────────────────────────────────────────────────── */
 
 MIGA_API bool exec_is_args_set(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API const strlist_t *exec_get_args(const miga_exec_t *executor);
+#endif
 MIGA_API char *const *exec_get_args_cstr(const miga_exec_t *executor,
                                          int *argc_out);
 MIGA_API bool exec_set_args(miga_exec_t *executor, const strlist_t *args);
@@ -121,18 +123,26 @@ MIGA_API bool exec_set_args_cstr(miga_exec_t *executor, int argc,
                                  char *const *argv);
 
 MIGA_API bool exec_is_envp_set(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API const strlist_t *exec_get_envp(const miga_exec_t *executor);
+#endif
 MIGA_API char *const *exec_get_envp_cstr(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_set_envp(miga_exec_t *executor, const strlist_t *envp);
+#endif
 MIGA_API bool exec_set_envp_cstr(miga_exec_t *executor, char *const *envp);
 
 /* ── Shell identity ──────────────────────────────────────────────────────── */
 
 MIGA_API bool exec_is_shell_name_set(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API const string_t *exec_get_shell_name(const miga_exec_t *executor);
+#endif
 MIGA_API const char *exec_get_shell_name_cstr(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_set_shell_name(miga_exec_t *executor,
                                   const string_t *shell_name);
+#endif
 MIGA_API bool exec_set_shell_name_cstr(miga_exec_t *executor,
                                        const char *shell_name);
 
@@ -181,16 +191,22 @@ MIGA_API bool exec_set_is_login_shell(miga_exec_t *executor, bool is_login_shell
 
 /* ── Job control ─────────────────────────────────────────────────────────── */
 
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_get_job_control_enabled(const miga_exec_t *executor);
 MIGA_API bool exec_set_job_control_enabled(miga_exec_t *executor, bool enabled);
+#endif
 
 /* ── Working directory ───────────────────────────────────────────────────── */
 
 MIGA_API bool exec_is_working_directory_set(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API const string_t *exec_get_working_directory(const miga_exec_t *executor);
+#endif
 MIGA_API const char *exec_get_working_directory_cstr(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_set_working_directory(miga_exec_t *executor,
                                          const string_t *path);
+#endif
 MIGA_API bool exec_set_working_directory_cstr(miga_exec_t *executor,
                                               const char *path);
 
@@ -208,8 +224,10 @@ MIGA_API bool exec_set_umask(miga_exec_t *executor, int mask);
  * @param mask  The umask value (e.g. 0022).
  * @return A newly allocated string with the symbolic representation.
  */
+#if 0 /* declared but not implemented */
 MIGA_API string_t *exec_format_umask_symbolic(int mask);
 MIGA_API char *exec_format_umask_symbolic_cstr(int mask);
+#endif
 
 #ifdef MIGA_POSIX_API
 MIGA_API mode_t exec_get_umask_posix(const miga_exec_t *executor);
@@ -259,18 +277,26 @@ MIGA_API bool exec_get_flag_nobuiltins(const miga_exec_t *executor);
 MIGA_API bool exec_set_flag_nobuiltins(miga_exec_t *executor, bool value);
 
 MIGA_API bool exec_is_system_rc_filename_set(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API const string_t *exec_get_system_rc_filename(const miga_exec_t *executor);
+#endif
 MIGA_API const char *exec_get_system_rc_filename_cstr(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_set_system_rc_filename(miga_exec_t *executor,
                                           const string_t *filename);
+#endif
 MIGA_API bool exec_set_system_rc_filename_cstr(miga_exec_t *executor,
                                                const char *filename);
 
 MIGA_API bool exec_is_user_rc_filename_set(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API const string_t *exec_get_user_rc_filename(const miga_exec_t *executor);
+#endif
 MIGA_API const char *exec_get_user_rc_filename_cstr(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_set_user_rc_filename(miga_exec_t *executor,
                                         const string_t *filename);
+#endif
 MIGA_API bool exec_set_user_rc_filename_cstr(miga_exec_t *executor,
                                              const char *filename);
 
@@ -282,9 +308,13 @@ MIGA_API bool exec_set_last_exit_status(miga_exec_t *executor, int status);
 MIGA_API int exec_get_last_background_pid(const miga_exec_t *executor);
 MIGA_API bool exec_set_last_background_pid(miga_exec_t *executor, int pid);
 
+#if 0 /* declared but not implemented */
 MIGA_API const string_t *exec_get_last_argument(const miga_exec_t *executor);
+#endif
 MIGA_API const char *exec_get_last_argument_cstr(const miga_exec_t *executor);
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_set_last_argument(miga_exec_t *executor, const string_t *arg);
+#endif
 MIGA_API bool exec_set_last_argument_cstr(miga_exec_t *executor, const char *arg);
 
 /* ============================================================================
@@ -338,9 +368,11 @@ MIGA_API miga_frame_t *exec_get_current_frame(const miga_exec_t *executor);
  * @return true on success; false for NULL arguments, the name of a special
  *         builtin, or MIGA_BUILTIN_CATEGORY_SPECIAL.
  */
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_register_builtin(miga_exec_t *executor, const string_t *name,
                                     miga_builtin_fn_t fn,
                                     miga_builtin_category_t category);
+#endif
 MIGA_API bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name,
                                          miga_builtin_fn_t fn,
                                          miga_builtin_category_t category);
@@ -427,13 +459,17 @@ MIGA_API void exec_for_each_builtin(const miga_exec_t *executor, miga_builtin_it
  * @return true if the builtin was found and removed; false otherwise, and
  *         always for a POSIX special builtin, which cannot be removed.
  */
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_unregister_builtin(miga_exec_t *executor, const string_t *name);
+#endif
 MIGA_API bool exec_unregister_builtin_cstr(miga_exec_t *executor, const char *name);
 
 /**
  * Check whether a builtin with the given name is registered.
  */
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_has_builtin(const miga_exec_t *executor, const string_t *name);
+#endif
 MIGA_API bool exec_has_builtin_cstr(const miga_exec_t *executor, const char *name);
 
 /**
@@ -442,8 +478,10 @@ MIGA_API bool exec_has_builtin_cstr(const miga_exec_t *executor, const char *nam
  * @return The function pointer, or NULL if no builtin is registered under
  *         that name.
  */
+#if 0 /* declared but not implemented */
 MIGA_API miga_builtin_fn_t exec_get_builtin(const miga_exec_t *executor,
                                        const string_t *name);
+#endif
 MIGA_API miga_builtin_fn_t exec_get_builtin_cstr(const miga_exec_t *executor,
                                             const char *name);
 
@@ -456,9 +494,11 @@ MIGA_API miga_builtin_fn_t exec_get_builtin_cstr(const miga_exec_t *executor,
  *                      category.
  * @return true if the builtin exists, false otherwise.
  */
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_get_builtin_category(const miga_exec_t *executor,
                                         const string_t *name,
                                         miga_builtin_category_t *category_out);
+#endif
 MIGA_API bool exec_get_builtin_category_cstr(const miga_exec_t *executor,
                                              const char *name,
                                              miga_builtin_category_t *category_out);
@@ -521,12 +561,14 @@ typedef struct exec_command_resolution_t
  * @param check_aliases  If true, check aliases before everything else.
  * @return Resolution result.  Caller must free result.path if non-NULL.
  */
+#if 0 /* declared but not implemented */
 MIGA_API exec_command_resolution_t exec_resolve_command(const miga_exec_t *executor,
                                                         const string_t *name,
                                                         bool check_aliases);
 MIGA_API exec_command_resolution_t exec_resolve_command_cstr(const miga_exec_t *executor,
                                                              const char *name,
                                                              bool check_aliases);
+#endif
 
 /* ============================================================================
  * Execution Setup
@@ -592,8 +634,10 @@ MIGA_API miga_exec_status_t exec_execute_stream_once(miga_exec_t *executor, FILE
  *
  * Intended for non-interactive use (scripts, sourced files).
  */
+#if 0 /* declared but not implemented */
 MIGA_API miga_exec_status_t exec_execute_named_stream(miga_exec_t *executor, FILE *fp,
                                                  const char *filename);
+#endif
 
 /**
  * Execute a complete, self-contained command string at top-level.
@@ -702,11 +746,13 @@ MIGA_API void exec_destroy_parse_session(parse_session_t **session);
  * @return MIGA_EXEC_STATUS_OK if the command completed, MIGA_EXEC_STATUS_INCOMPLETE if more
  *         input is needed, or an error / control-flow status.
  */
+#if 0 /* declared but not implemented */
 MIGA_API miga_exec_status_t exec_execute_command_string_partial(miga_exec_t *executor,
                                                            const string_t *command,
                                                            const string_t *filename,
                                                            size_t line_number,
                                                            parse_session_t *session);
+#endif
 
 MIGA_API miga_exec_status_t exec_execute_command_string_partial_cstr(miga_exec_t *executor,
                                                                 const char *command,
@@ -801,7 +847,9 @@ MIGA_API bool exec_is_exit_requested(const miga_exec_t *executor);
 MIGA_API const string_t *exec_get_error(const miga_exec_t *executor);
 MIGA_API const char *exec_get_error_cstr(const miga_exec_t *executor);
 
+#if 0 /* declared but not implemented */
 MIGA_API void exec_set_error(miga_exec_t *executor, const string_t *message);
+#endif
 MIGA_API void exec_set_error_cstr(miga_exec_t *executor, const char *message);
 MIGA_API void exec_set_error_printf(miga_exec_t *executor, const char *format, ...);
 MIGA_API void exec_clear_error(miga_exec_t *executor);
@@ -864,9 +912,11 @@ typedef void (*exec_signal_callback_t)(int signal_number, void *user_data);
  * @param callback   The callback function, or NULL to clear.
  * @param user_data  Opaque context passed to the callback.
  */
+#if 0 /* declared but not implemented */
 MIGA_API void exec_set_signal_callback(miga_exec_t *executor,
                                        exec_signal_callback_t callback,
                                        void *user_data);
+#endif
 
 /* ============================================================================
  * Job Control
@@ -926,8 +976,10 @@ MIGA_API int exec_get_previous_job_id(const miga_exec_t *executor);
 MIGA_API exec_job_state_t exec_job_get_state(const miga_exec_t *executor,
                                              int job_id);
 
+#if 0 /* declared but not implemented */
 MIGA_API const string_t *exec_job_get_command(const miga_exec_t *executor,
                                               int job_id);
+#endif
 MIGA_API const char *exec_job_get_command_cstr(const miga_exec_t *executor,
                                                int job_id);
 
@@ -970,8 +1022,10 @@ MIGA_API int exec_job_get_process_pid(const miga_exec_t *executor, int job_id,
  * necessary because foregrounded jobs are removed from the job list, so their
  * command strings are freed and no longer accessible.
  */
+#if 0 /* declared but not implemented */
 MIGA_API bool exec_job_foreground(miga_exec_t *executor, int job_id,
                                   string_t **cmd);
+#endif
 MIGA_API bool exec_job_foreground_cstr(miga_exec_t *executor, int job_id,
                                        char **cmd);
 
@@ -1043,7 +1097,9 @@ MIGA_API bool exec_has_jobs(const miga_exec_t *executor);
  * @return The exit status of the last process in the job's pipeline,
  *         or -1 if the job was not found or waiting was interrupted.
  */
+#if 0 /* declared but not implemented */
 MIGA_API int exec_wait_for_job(miga_exec_t *executor, int job_id);
+#endif
 
 /**
  * Wait for a specific process to complete.
@@ -1061,7 +1117,9 @@ MIGA_API int exec_wait_for_job(miga_exec_t *executor, int job_id);
  * @return The exit status of the process, or -1 if not found or
  *         waiting was interrupted.
  */
+#if 0 /* declared but not implemented */
 MIGA_API int exec_wait_for_pid(miga_exec_t *executor, int pid);
+#endif
 
 /**
  * Wait for all background jobs to complete.
@@ -1077,7 +1135,9 @@ MIGA_API int exec_wait_for_pid(miga_exec_t *executor, int pid);
  * @return The exit status of the last job that completed, or 0 if there
  *         were no jobs, or -1 if waiting was interrupted.
  */
+#if 0 /* declared but not implemented */
 MIGA_API int exec_wait_for_all(miga_exec_t *executor);
+#endif
 
 MIGA_EXTERN_C_END
 

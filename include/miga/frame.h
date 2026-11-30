@@ -647,7 +647,9 @@ MIGA_API miga_exec_status_t frame_execute_string_cstr(miga_frame_t *frame, const
  * @return MIGA_EXEC_STATUS_OK on success, MIGA_EXEC_STATUS_ERROR on error
  */
 MIGA_API miga_exec_status_t frame_execute_string_as_eval(miga_frame_t *frame, const string_t *command);
+#if 0 /* declared but not implemented */
 MIGA_API miga_exec_status_t frame_execute_string_as_eval_cstr(miga_frame_t *frame, const char *command);
+#endif
 
 MIGA_EXTERN_C_END
 
