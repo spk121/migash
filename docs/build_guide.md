@@ -205,7 +205,7 @@ cd build-debug/test
 
 ### Test Organization
 
-- **Unit tests** (`test/mgsh/*_ctest.c`) link the library's object files
+- **Unit tests** (`test/unit/*_ctest.c`) link the library's object files
   directly, so that they can reach internal functions the library hides.
 - **Embedding tests** (`test/embed/`) are host programs: they use only
   `libmigash.h` and link the library as an embedding program would.

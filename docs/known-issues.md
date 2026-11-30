@@ -31,8 +31,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Code health
 
-- **Naming.** The GNUmakefile's coverage title and help text say `mgsh`, and
-  the unit tests live in `test/mgsh/`.
 - **Repository hygiene.** `.vscode/`, `.dir-locals.el` and the one-off
   `tools/add_config_h.py` are committed.
 - **Flaky interactive test.** `interactive_prompts` (the end-of-file check

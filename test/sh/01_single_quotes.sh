@@ -3,11 +3,6 @@
 # "Enclosing characters in single-quotes shall preserve the literal
 # value of each character within the single-quotes."
 
-
-# mgsh_dirnamevar SCRIPT_DIR "$0"
-# echo "Script directory: $SCRIPT_DIR"
-# . "${SCRIPT_DIR}/../test_helpers.sh"
-
 . "$(dirname "$0")/test_helpers.sh"
 
 # Set TMPDIR if not already set (for cross-platform support)
