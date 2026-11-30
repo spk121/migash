@@ -131,4 +131,16 @@ assert_eq "126" "$?" "a file without execute permission gives 126"
 /nonexistent/command 2>/dev/null
 assert_eq "127" "$?" "a missing file gives 127"
 
+
+# An executable file without #! is run as a shell script
+nsdir="$TMPDIR/migash_noshebang_$$"
+mkdir -p "$nsdir"
+printf 'echo "ran $# $1"\nexit 4\n' > "$nsdir/script"
+chmod +x "$nsdir/script"
+result=$("$nsdir/script" a b)
+st=$?
+assert_eq "ran 2 a" "$result" "a script without #! runs with its arguments"
+assert_eq "4" "$st" "a script without #! gives its exit status"
+rm -rf "$nsdir"
+
 finish_tests

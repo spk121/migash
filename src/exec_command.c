@@ -408,6 +408,46 @@ static void restore_prefix_assignments(miga_frame_t *frame, assignment_backup_t 
 /* ============================================================================
  * Simple Command Execution
  * ============================================================================ */
+#ifdef MIGA_POSIX_API
+/* XCU 2.9.1.4: a file that execve() rejects with ENOEXEC (no #! line) is run
+ * as a shell script, as if by a new shell with the arguments as its
+ * positional parameters. This runs in the child forked for the command, so
+ * read and run the file here and exit with its status. */
+static void exec_child_run_script(miga_frame_t *frame, const char *path, char *const argv[])
+{
+    FILE *fp = fopen(path, "r");
+    if (!fp)
+    {
+        fprintf(stderr, "%s: %s\n", path, strerror(errno));
+        _exit(126);
+    }
+    strlist_t *params = strlist_create();
+    for (int i = 1; argv[i]; i++)
+    {
+        string_t *arg = string_create_from_cstr(argv[i]);
+        strlist_move_push_back(params, &arg);
+    }
+    frame_replace_positional_params(frame, params);
+    strlist_destroy(&params);
+    frame_set_arg0_cstr(frame, path);
+
+    miga_exec_status_t st = exec_execute_stream_once(frame->executor, fp);
+    fclose(fp);
+    int status = frame->executor->last_exit_status;
+    if (st == MIGA_EXEC_STATUS_ERROR)
+    {
+        const char *err = exec_get_error_cstr(frame->executor);
+        if (err && err[0])
+            fprintf(stderr, "%s: %s\n", path, err);
+        if (status == 0)
+            status = 2;
+    }
+    fflush(stdout);
+    fflush(stderr);
+    _exit(status);
+}
+#endif
+
 exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t *frame,
                                                                    const ast_node_t *node)
 {
@@ -864,6 +904,8 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                     string_append_cstr(fullpath_str, "/");
                     string_append_cstr(fullpath_str, cmd_name);
                     execve(string_cstr(fullpath_str), argv, envp);
+                    if (errno == ENOEXEC)
+                        exec_child_run_script(frame, string_cstr(fullpath_str), argv);
                     /* Only print if it looks like a real try (not ENOENT on every dir) */
                     if (errno != ENOENT)
                     {
@@ -878,6 +920,8 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             else
             {
                 execve(cmd_name, argv, envp);
+                if (errno == ENOEXEC)
+                    exec_child_run_script(frame, cmd_name, argv);
             }
 #endif
             /* If we get here: either absolute path failed, or PATH search exhausted */
