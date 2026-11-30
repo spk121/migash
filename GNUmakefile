@@ -183,9 +183,12 @@ src/tokenizer.c \
 src/parse_session.c \
 src/parser.c \
 src/positional_params.c \
+src/shell.c \
+src/shell_main.c \
 src/trap_controller.c
 
-MAIN_SOURCE := src/main.c src/shell.c
+# The program is a call of exec_shell_main(), which is in the library
+MAIN_SOURCE := src/main.c
 
 CTEST_OBJ_SOURCE := test/ctest/ctest.c
 
