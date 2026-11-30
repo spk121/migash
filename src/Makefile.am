@@ -96,7 +96,10 @@ libmigash_internal_la_SOURCES = \
     variable_map.h \
     variable_store.c \
     variable_store.h \
-    xalloc.c
+    xalloc.c \
+    shell.c \
+    shell.h \
+    shell_main.c
 
 # Libtool ABI versioning: current:revision:age
 # See the "Libtool Version-Info" section below for how to update this.
@@ -119,8 +122,8 @@ libmigash_internal_la_CPPFLAGS += -DMIGA_BUILD_SHARED
 endif
 libmigash_internal_la_CFLAGS = -fvisibility=hidden
 
+# The program is a call of exec_shell_main(), which is in the library
 migash_SOURCES = \
-    main.c \
-    shell.c
+    main.c
 migash_LDADD = libmigash.la
 migash_CPPFLAGS = -I$(top_srcdir)/include -I$(top_builddir) -I$(top_builddir)/include
