@@ -3664,10 +3664,13 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
 /* ============================================================================
  * pwd - Print working directory
  * ============================================================================ */
+static int builtin_finish_output(FILE *out, const char *name);
+
 int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     bool flag_L = true;
@@ -3737,9 +3740,9 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 #endif
             if (usable)
             {
-                printf("%s\n", string_cstr(pwd_var));
+                fprintf(out, "%s\n", string_cstr(pwd_var));
                 string_destroy(&pwd_var);
-                return 0;
+                return builtin_finish_output(out, "pwd");
             }
             string_destroy(&pwd_var);
         }
@@ -3757,9 +3760,9 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
         fprintf(stderr, "pwd: cannot determine current directory: %s\n", strerror(errno));
         return 1;
     }
-    printf("%s\n", cwd);
+    fprintf(out, "%s\n", cwd);
     free(cwd);
-    return 0;
+    return builtin_finish_output(out, "pwd");
 #endif
 }
 

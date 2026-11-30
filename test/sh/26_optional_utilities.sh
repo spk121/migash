@@ -59,6 +59,15 @@ if touch -d '2020-01-01 00:00:00.1' "$TW/older" 2>/dev/null &&
     test "$TW/older" -nt "$TW/newer"; assert_eq "1" "$?" "test -nt is false for the older file"
 fi
 
+# pwd reports a write error like the other utilities
+SH="${TEST_SHELL:-sh}"
+$SH -c 'pwd >&-' 2>/dev/null; r=$?
+[ "$r" -ne 0 ] && r=nonzero
+assert_eq "nonzero" "$r" "pwd fails when standard output is closed"
+$SH -c 'pwd -P >&-' 2>/dev/null; r=$?
+[ "$r" -ne 0 ] && r=nonzero
+assert_eq "nonzero" "$r" "pwd -P fails when standard output is closed"
+
 rm -rf "$TW"
 
 finish_tests
