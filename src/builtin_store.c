@@ -347,6 +347,16 @@ bool builtin_store_disable(builtin_store_t *store, const char *name)
     return true;
 }
 
+void builtin_store_for_each_entry(const builtin_store_t *store, builtin_store_entry_fn_t callback,
+                                  void *context)
+{
+    if (!store || !callback)
+        return;
+    for (size_t i = 0; i < store->capacity; i++)
+        if (store->entries[i].state == BUILTIN_SLOT_OCCUPIED)
+            callback(&store->entries[i], context);
+}
+
 bool builtin_store_has_entry(const builtin_store_t *store, const char *name)
 {
     if (!store || !name)
@@ -539,6 +549,12 @@ static const builtin_default_t builtin_defaults[] = {
     {"miga_printfvar", (miga_builtin_fn_t)builtin_miga_printfvar, MIGA_BUILTIN_CATEGORY_REGULAR},
     {"miga_cat", (miga_builtin_fn_t)builtin_miga_cat, MIGA_BUILTIN_CATEGORY_REGULAR},
 };
+
+const builtin_default_t *builtin_default_table(size_t *count)
+{
+    *count = sizeof builtin_defaults / sizeof builtin_defaults[0];
+    return builtin_defaults;
+}
 
 const builtin_default_t *builtin_default_find(const char *name)
 {

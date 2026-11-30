@@ -100,6 +100,39 @@ static void run_output(miga_exec_t *ex, const char *command, char *buf, size_t s
     remove(file);
 }
 
+/* An override of cd that runs the migash cd and counts successful calls. */
+static int host_cd(miga_frame_t *frame, strlist_t *args, void *user_data)
+{
+    int status = exec_call_default_builtin(frame, args);
+    if (status == 0)
+        ((counter_t *)user_data)->calls++;
+    return status;
+}
+
+typedef struct listing_t
+{
+    char names[4096];
+    int count;
+    int sorted;
+    char last[64];
+    char hello_info[128];
+} listing_t;
+
+static void collect(const char *name, miga_builtin_category_t category, miga_builtin_origin_t origin,
+                    const char *provider, const char *synopsis, void *context)
+{
+    listing_t *l = context;
+    if (l->count > 0 && strcmp(l->last, name) >= 0)
+        l->sorted = 0;
+    strncpy(l->last, name, sizeof l->last - 1);
+    l->count++;
+    strncat(l->names, name, sizeof l->names - strlen(l->names) - 2);
+    strncat(l->names, " ", sizeof l->names - strlen(l->names) - 1);
+    if (strcmp(name, "hello") == 0)
+        snprintf(l->hello_info, sizeof l->hello_info, "%d %d %s %s", (int)category, (int)origin,
+                 provider ? provider : "-", synopsis ? synopsis : "-");
+}
+
 static void reset(void)
 {
     echo_calls = 0;
@@ -457,6 +490,69 @@ CTEST(test_provider_in_type)
     exec_destroy(&ex);
 }
 
+/* An override can run the migash implementation it replaces. */
+CTEST(test_call_default_builtin)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    miga_builtin_def_t d = {.struct_size = sizeof(miga_builtin_def_t), .name = "cd", .fn = host_cd,
+                            .user_data = &c, .flags = MIGA_BUILTIN_FLAG_REPLACE};
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK, "overriding cd");
+    exec_setup_noninteractive(ex);
+    miga_exec_result_t r = exec_execute_command_string(ex, "cd / && [ \"$PWD\" = / ]");
+    CTEST_ASSERT_EQ(ctest, r.exit_code, 0, "the wrapped cd changed directory");
+    CTEST_ASSERT_EQ(ctest, c.calls, 1, "the wrapper saw the success");
+    r = exec_execute_command_string(ex, "cd /no/such/dir 2>/dev/null");
+    CTEST_ASSERT(ctest, r.exit_code != 0, "the wrapped cd reports a failure");
+    CTEST_ASSERT_EQ(ctest, c.calls, 1, "the wrapper saw the failure");
+
+    miga_builtin_category_t cat = MIGA_BUILTIN_CATEGORY_NONE;
+    CTEST_ASSERT(ctest, exec_get_default_builtin("cd", &cat) != NULL, "migash has a cd");
+    CTEST_ASSERT_EQ(ctest, cat, MIGA_BUILTIN_CATEGORY_REGULAR, "cd is regular");
+    CTEST_ASSERT(ctest, exec_get_default_builtin("exit", &cat) != NULL, "migash has an exit");
+    CTEST_ASSERT_EQ(ctest, cat, MIGA_BUILTIN_CATEGORY_SPECIAL, "exit is special");
+    CTEST_ASSERT(ctest, exec_get_default_builtin("no_such_builtin", &cat) == NULL, "no such builtin");
+    CTEST_ASSERT_EQ(ctest, cat, MIGA_BUILTIN_CATEGORY_NONE, "no category");
+    exec_destroy(&ex);
+}
+
+/* The listing is complete before setup, sorted, without disabled builtins,
+ * and describes host builtins. */
+CTEST(test_for_each_builtin)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    exec_set_builtin_provider_cstr(ex, "myapp");
+    miga_builtin_def_t d = count_def("hello", &c, 0);
+    d.free_user_data = NULL;
+    d.synopsis = "hello [name]";
+    exec_define_builtin(ex, &d);
+    exec_disable_builtin(ex, "dirname");
+
+    listing_t l = {.sorted = 1};
+    exec_for_each_builtin(ex, collect, &l);
+    CTEST_ASSERT(ctest, l.sorted, "the listing is in name order");
+    CTEST_ASSERT(ctest, strstr(l.names, " echo ") != NULL, "migash builtins are listed before setup");
+    CTEST_ASSERT(ctest, strstr(l.names, " trap ") != NULL, "special builtins are listed");
+    CTEST_ASSERT(ctest, strstr(l.names, " dirname ") == NULL, "a disabled builtin is not listed");
+    CTEST_ASSERT_STR_EQ(ctest, l.hello_info, "2 1 myapp hello [name]", "hello is described");
+    int before = l.count;
+
+    exec_setup_noninteractive(ex);
+    listing_t l2 = {.sorted = 1};
+    exec_for_each_builtin(ex, collect, &l2);
+    CTEST_ASSERT_EQ(ctest, l2.count, before, "the same builtins after setup");
+    CTEST_ASSERT_STR_EQ(ctest, l2.names, l.names, "in the same order");
+    exec_destroy(&ex);
+
+    ex = exec_create();
+    exec_set_flag_nobuiltins(ex, true);
+    listing_t l3 = {.sorted = 1};
+    exec_for_each_builtin(ex, collect, &l3);
+    CTEST_ASSERT_EQ(ctest, l3.count, 15, "nobuiltins: the 15 special builtins");
+    exec_destroy(&ex);
+}
+
 int main(void)
 {
     miga_arena_init();
@@ -477,6 +573,8 @@ int main(void)
         CTEST_ENTRY(test_restore),
         CTEST_ENTRY(test_nobuiltins_keeps_specials),
         CTEST_ENTRY(test_provider_in_type),
+        CTEST_ENTRY(test_call_default_builtin),
+        CTEST_ENTRY(test_for_each_builtin),
         NULL,
     };
     int result = ctest_run_suite(suite);

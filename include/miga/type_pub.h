@@ -104,6 +104,19 @@ typedef struct miga_builtin_def_t
     unsigned flags;                        /**< miga_builtin_flags_t */
 } miga_builtin_def_t;
 
+/* Where a builtin comes from, as reported by exec_for_each_builtin(). */
+typedef enum miga_builtin_origin_t
+{
+    MIGA_BUILTIN_ORIGIN_MIGASH, /**< a migash builtin, not overridden */
+    MIGA_BUILTIN_ORIGIN_HOST    /**< defined by the embedding program */
+} miga_builtin_origin_t;
+
+/* Called by exec_for_each_builtin() for each builtin. PROVIDER and SYNOPSIS
+   may be NULL. */
+typedef void (*miga_builtin_iter_fn_t)(const char *name, miga_builtin_category_t category,
+                                       miga_builtin_origin_t origin, const char *provider,
+                                       const char *synopsis, void *context);
+
 /* The result of defining, disabling or restoring a builtin. */
 typedef enum miga_builtin_status_t
 {

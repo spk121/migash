@@ -999,6 +999,104 @@ miga_builtin_status_t exec_restore_builtin(miga_exec_t *executor, const char *na
     return MIGA_BUILTIN_OK;
 }
 
+miga_builtin_fn_t exec_get_default_builtin(const char *name, miga_builtin_category_t *category_out)
+{
+    const builtin_default_t *d = builtin_default_find(name);
+    if (category_out)
+        *category_out = d ? d->category : MIGA_BUILTIN_CATEGORY_NONE;
+    return d ? d->fn : NULL;
+}
+
+int exec_call_default_builtin(miga_frame_t *frame, strlist_t *args)
+{
+    Expects_not_null(frame);
+    Expects_not_null(args);
+
+    if (strlist_size(args) < 1)
+        return EXEC_EXIT_NOT_FOUND;
+    const builtin_default_t *d = builtin_default_find(string_cstr(strlist_at(args, 0)));
+    if (!d)
+        return EXEC_EXIT_NOT_FOUND;
+    return d->fn(frame, args);
+}
+
+/* One builtin in the listing of exec_for_each_builtin() */
+typedef struct builtin_listing_t
+{
+    const char *name;
+    miga_builtin_category_t category;
+    miga_builtin_origin_t origin;
+    const char *provider;
+    const char *synopsis;
+} builtin_listing_t;
+
+typedef struct builtin_listing_set_t
+{
+    builtin_listing_t *items;
+    size_t count;
+    size_t capacity;
+    const miga_exec_t *executor;
+} builtin_listing_set_t;
+
+static void listing_add(builtin_listing_set_t *set, const builtin_listing_t *item)
+{
+    if (set->count == set->capacity)
+    {
+        set->capacity = set->capacity ? set->capacity * 2 : 64;
+        set->items = xrealloc(set->items, set->capacity * sizeof *set->items);
+    }
+    set->items[set->count++] = *item;
+}
+
+static void listing_add_entry(const builtin_entry_t *e, void *context)
+{
+    builtin_listing_set_t *set = context;
+    if (e->disabled)
+        return;
+    builtin_listing_t item = {.name = e->name,
+                              .category = e->category,
+                              .origin = e->is_host ? MIGA_BUILTIN_ORIGIN_HOST : MIGA_BUILTIN_ORIGIN_MIGASH,
+                              .provider = e->is_host ? (e->provider ? e->provider
+                                                                    : exec_get_builtin_provider_cstr(set->executor))
+                                                     : NULL,
+                              .synopsis = e->synopsis};
+    listing_add(set, &item);
+}
+
+static int listing_compare(const void *a, const void *b)
+{
+    return strcmp(((const builtin_listing_t *)a)->name, ((const builtin_listing_t *)b)->name);
+}
+
+void exec_for_each_builtin(const miga_exec_t *executor, miga_builtin_iter_fn_t fn, void *context)
+{
+    Expects_not_null(executor);
+    if (!fn)
+        return;
+
+    builtin_listing_set_t set = {.executor = executor};
+    builtin_store_for_each_entry(executor->builtins, listing_add_entry, &set);
+    /* the migash builtins that setup has yet to install */
+    size_t n;
+    const builtin_default_t *table = builtin_default_table(&n);
+    for (size_t i = 0; i < n; i++)
+    {
+        const builtin_default_t *d = &table[i];
+        if (executor->builtins && builtin_store_has_entry(executor->builtins, d->name))
+            continue;
+        if (executor->nobuiltins && d->category != MIGA_BUILTIN_CATEGORY_SPECIAL)
+            continue;
+        builtin_listing_t item = {.name = d->name, .category = d->category, .origin = MIGA_BUILTIN_ORIGIN_MIGASH};
+        listing_add(&set, &item);
+    }
+    if (set.count > 0)
+        qsort(set.items, set.count, sizeof *set.items, listing_compare);
+    for (size_t i = 0; i < set.count; i++)
+        fn(set.items[i].name, set.items[i].category, set.items[i].origin, set.items[i].provider,
+           set.items[i].synopsis, context);
+    xfree(set.items);
+}
+
 bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_builtin_fn_t fn,
                                 miga_builtin_category_t category)
 {

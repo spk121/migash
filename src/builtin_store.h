@@ -142,6 +142,12 @@ const builtin_entry_t *builtin_store_find(const builtin_store_t *store, const ch
  * disabled marker, which setup leaves alone. */
 bool builtin_store_disable(builtin_store_t *store, const char *name);
 
+/* Call CALLBACK for every entry of the store, disabled markers included, in
+ * no particular order. */
+typedef void (*builtin_store_entry_fn_t)(const builtin_entry_t *entry, void *context);
+void builtin_store_for_each_entry(const builtin_store_t *store, builtin_store_entry_fn_t callback,
+                                  void *context);
+
 /* True when the store has any entry for NAME, a disabled marker included. */
 bool builtin_store_has_entry(const builtin_store_t *store, const char *name);
 
@@ -243,6 +249,9 @@ typedef struct builtin_default_t
     miga_builtin_fn_t fn;
     miga_builtin_category_t category;
 } builtin_default_t;
+
+/* The migash builtins, in the order of the table, and their number. */
+const builtin_default_t *builtin_default_table(size_t *count);
 
 /* The migash builtin NAME, or NULL if migash has none by that name. */
 const builtin_default_t *builtin_default_find(const char *name);

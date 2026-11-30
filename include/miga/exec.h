@@ -363,6 +363,30 @@ MIGA_API miga_builtin_status_t exec_disable_builtin(miga_exec_t *executor, const
 MIGA_API miga_builtin_status_t exec_restore_builtin(miga_exec_t *executor, const char *name);
 
 /**
+ * The migash implementation of NAME, whether or not it is currently the
+ * builtin NAME (it may have been overridden or disabled); NULL if migash has
+ * no builtin by that name. *CATEGORY_OUT (if not NULL) receives its category.
+ */
+MIGA_API miga_builtin_fn_t exec_get_default_builtin(const char *name,
+                                                    miga_builtin_category_t *category_out);
+
+/**
+ * Run the migash implementation of ARGS[0] in FRAME and return its status:
+ * for an override that adds behaviour around the original. Returns 127 if
+ * migash has no builtin by that name.
+ */
+MIGA_API int exec_call_default_builtin(miga_frame_t *frame, strlist_t *args);
+
+/**
+ * Call FN for each builtin, in name order: the builtins defined now, and
+ * before setup also the migash builtins that setup will install. Disabled
+ * builtins are not listed. PROVIDER is set for builtins of the embedding
+ * program (their own, else the one set with exec_set_builtin_provider_cstr()).
+ */
+MIGA_API void exec_for_each_builtin(const miga_exec_t *executor, miga_builtin_iter_fn_t fn,
+                                    void *context);
+
+/**
  * Unregister a previously registered regular builtin command.
  *
  * @return true if the builtin was found and removed; false otherwise, and
