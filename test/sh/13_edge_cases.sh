@@ -286,4 +286,16 @@ assert_eq "it's a b" "$result" "export -p output can be read back"
 result=$($SH -c "readonly MG_R='x y'; readonly -p" | grep MG_R)
 assert_eq "readonly MG_R='x y'" "$result" "readonly -p quotes values"
 
+
+# -----------------------------
+# Redirections in a function definition apply on every call
+# -----------------------------
+fr_file="$TMPDIR/migash_fredir_$$"
+fr() { echo infunc; } > "$fr_file"
+fr
+assert_eq "infunc" "$(cat "$fr_file")" "output redirection of a function definition"
+fr_in() { cat; } < "$fr_file"
+assert_eq "infunc" "$(fr_in)" "input redirection of a function definition"
+rm -f "$fr_file"
+
 finish_tests

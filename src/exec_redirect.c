@@ -1851,6 +1851,7 @@ exec_redirections_t *exec_redirections_clone(const exec_redirections_t *redirs)
         /* Copy scalar fields */
         dst->type = src->type;
         dst->explicit_fd = src->explicit_fd;
+        dst->is_io_location = src->is_io_location;
         dst->target_kind = src->target_kind;
         dst->source_line = src->source_line;
 
@@ -1868,6 +1869,7 @@ exec_redirections_t *exec_redirections_clone(const exec_redirections_t *redirs)
         switch (src->target_kind)
         {
         case REDIR_TARGET_FILE:
+            dst->target.file.is_expanded = src->target.file.is_expanded;
             if (src->target.file.filename)
             {
                 dst->target.file.filename = string_create_from(src->target.file.filename);
