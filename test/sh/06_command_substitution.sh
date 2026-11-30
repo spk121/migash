@@ -131,4 +131,14 @@ b")"
 assert_eq "a)
 b" "$result" 'quoted ) in a $( ) that spans lines'
 
+
+# A shell error inside $( ) is reported and fails the substitution
+SH="${TEST_SHELL:-sh}"
+err=$($SH -c 'x=$(echo ${u?boom}); echo "st=$?"' 2>&1 >/dev/null)
+assert_eq "nonempty" "${err:+nonempty}" 'an expansion error in $( ) is reported'
+out=$($SH -c 'x=$(readonly r=1; r=2); [ $? -ne 0 ] && echo failed' 2>/dev/null)
+assert_eq "failed" "$out" 'a readonly assignment error in $( ) fails it'
+err=$($SH -c 'x=$(if); echo "st=$?"' 2>&1 >/dev/null)
+assert_eq "nonempty" "${err:+nonempty}" 'a syntax error in $( ) is reported'
+
 finish_tests

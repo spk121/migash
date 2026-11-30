@@ -957,13 +957,31 @@ string_t *expand_command_subst(miga_frame_t *frame, const string_t *command)
         miga_exec_status_t st = MIGA_EXEC_STATUS_ERROR;
         if (session)
             st = exec_frame_string_core(sub, cmd, session);
+        if (st == MIGA_EXEC_STATUS_ERROR)
+        {
+            /* A shell error ends the substitution: report it as the top
+             * level would, with a failure status */
+            const char *err = exec_get_error_cstr(executor);
+            if (err && err[0])
+            {
+                fprintf(stderr, "%s: %s\n", string_cstr(executor->shell_name), err);
+                exec_clear_error(executor);
+            }
+            if (executor->last_exit_status == 0 || executor->last_exit_status == 1)
+                executor->last_exit_status = 2;
+        }
         sub->last_exit_status = executor->last_exit_status;
         exec_frame_pop(&sub);
         executor->last_exit_status = frame->last_exit_status;
 
         int code = executor->last_exit_status & 0xff;
         if (st == MIGA_EXEC_STATUS_INCOMPLETE)
-            code = 2; /* syntax error: unterminated input */
+        {
+            /* syntax error: unterminated input */
+            fprintf(stderr, "%s: syntax error: unexpected end of file in command substitution\n",
+                    string_cstr(executor->shell_name));
+            code = 2;
+        }
         else if (st != MIGA_EXEC_STATUS_OK && st != MIGA_EXEC_STATUS_EXIT &&
                  st != MIGA_EXEC_STATUS_EMPTY && code == 0)
             code = 1;
