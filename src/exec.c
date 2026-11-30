@@ -1143,6 +1143,33 @@ static miga_exec_status_t exec_setup_core(miga_exec_t *e, bool interactive)
             char ppid_buf[32];
             snprintf(ppid_buf, sizeof ppid_buf, "%ld", (long)getppid());
             variable_store_add_cstr(e->top_frame->variables, "PPID", ppid_buf, false, false);
+
+            /* POSIX 2.5.3: PWD from the environment is kept only if it is an
+             * absolute pathname of the current directory without . or ..
+             * components; otherwise PWD is what pwd -P would print */
+            variable_store_t *vs = e->top_frame->variables;
+            const char *env_pwd = variable_store_get_value_cstr(vs, "PWD");
+            bool keep = false;
+            if (env_pwd && env_pwd[0] == '/' && !strstr(env_pwd, "/./") &&
+                !strstr(env_pwd, "/../"))
+            {
+                size_t n = strlen(env_pwd);
+                struct stat st_pwd, st_dot;
+                keep = !(n >= 2 && strcmp(env_pwd + n - 2, "/.") == 0) &&
+                       !(n >= 3 && strcmp(env_pwd + n - 3, "/..") == 0) &&
+                       stat(env_pwd, &st_pwd) == 0 && stat(".", &st_dot) == 0 &&
+                       st_pwd.st_dev == st_dot.st_dev && st_pwd.st_ino == st_dot.st_ino;
+            }
+            if (!keep)
+            {
+                char *cwd = getcwd(NULL, 0);
+                if (cwd)
+                {
+                    bool exported = variable_store_is_exported_cstr(vs, "PWD");
+                    variable_store_add_cstr(vs, "PWD", cwd, exported, false);
+                    free(cwd);
+                }
+            }
         }
 #endif
     }

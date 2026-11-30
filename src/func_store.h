@@ -39,6 +39,14 @@ typedef struct func_store_t
 {
     /** Internal map. Do not access directly. */
     func_map_t *map;
+    /** Number of function calls running from this store. */
+    int active_calls;
+    /** Definitions removed or replaced while calls were running; freed when
+     * the last call returns. */
+    struct ast_node_t **retired_bodies;
+    exec_redirections_t **retired_redirs;
+    int retired_count;
+    int retired_cap;
 } func_store_t;
 
 /**
@@ -247,5 +255,13 @@ typedef void (*func_store_foreach_fn)(const string_t *name, const ast_node_t *fu
  * @param user_data User-provided context pointer passed to callback.
  */
 void func_store_foreach(const func_store_t *store, func_store_foreach_fn callback, void *user_data);
+
+/**
+ * Mark the start and end of a call to a function defined in @p store. While a
+ * call runs, a definition that is removed or replaced (the function may unset
+ * or redefine itself) is kept alive until the last call has returned.
+ */
+void func_store_begin_call(func_store_t *store);
+void func_store_end_call(func_store_t *store);
 
 #endif /* FUNC_STORE_H */

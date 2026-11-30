@@ -179,4 +179,18 @@ esac
 
 assert_eq "no match" "$result" "case word is not field-split (unquoted)"
 
+
+# The last case item may omit ;;
+result=$(case x in x) echo last; esac)
+assert_eq "last" "$result" "last item without ;; before esac on the same line"
+result=$(case x in
+a) echo a ;;
+x) echo last
+esac)
+assert_eq "last" "$result" "last item without ;; before esac on its own line"
+result=$(case x in x) echo one; echo two
+esac)
+assert_eq "one
+two" "$result" "last item without ;; runs all its commands"
+
 finish_tests

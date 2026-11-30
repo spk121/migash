@@ -1789,6 +1789,26 @@ parse_status_t gparse_case_item(parser_t *parser, gnode_t **out_node)
         parser_skip_newlines(parser);
     }
 
+    /* The last item may end at 'esac' without ';;' (case_item_ns). It is
+     * handled here because the tokens it consumed cannot be given back. */
+    {
+        parser_token_info_t info = parser_current_token_info(parser);
+        if (info.valid && token_get_type(info.token) == TOKEN_WORD)
+            parser_token_try_promote_to_esac(parser, info.offset);
+    }
+    if (parser_current_token_type(parser) == TOKEN_ESAC)
+    {
+        node->data.multi.a = lparen;
+        node->data.multi.b = patterns;
+        node->data.multi.c = rparen;
+        node->data.multi.d = list;
+        gnode_t *last = g_node_create(G_CASE_ITEM);
+        last->data.multi.a = node;
+        last->data.multi.b = NULL; /* no ';;' */
+        *out_node = last;
+        return PARSE_OK;
+    }
+
     /* DSEMI */
     if (parser_current_token_type(parser) != TOKEN_DSEMI)
     {

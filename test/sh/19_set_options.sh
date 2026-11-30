@@ -273,4 +273,14 @@ result=$($SH -c 'set -o pipefail; set +o pipefail; (exit 3) | true; echo $?')
 assert_eq "0" "$result" "set +o pipefail turns it off again"
 
 rm -rf "$WORK"
+
+# A usage error of set, a special built-in, ends a non-interactive shell
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'set -o no_such_option; echo continued' 2>/dev/null)
+assert_eq "" "$result" "set -o with an unknown option ends the shell"
+result=$($SH -c 'set -Z; echo continued' 2>/dev/null)
+assert_eq "" "$result" "set with an unknown short option ends the shell"
+result=$($SH -c 'command set -Z 2>/dev/null; echo continued')
+assert_eq "continued" "$result" "through command, the error does not end the shell"
+
 finish_tests

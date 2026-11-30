@@ -135,4 +135,19 @@ eval "alias $out"
 assert_eq "$out" "$(alias mg_out)" "alias output can be read back"
 unalias mg_out
 
+
+# An alias whose value ends in a blank makes the next word an alias candidate
+alias tb_cmd='echo '
+alias tb_word='expanded'
+result=$(tb_cmd tb_word)
+assert_eq "expanded" "$result" "the word after an alias ending in a blank is alias-substituted"
+alias tb_two='two '
+alias tb_three='three'
+result=$(tb_cmd tb_two tb_three)
+assert_eq "two three" "$result" "the check chains through several aliases ending in blanks"
+alias tb_inner='tb_cmd '
+result=$(tb_inner tb_word)
+assert_eq "expanded" "$result" "a trailing blank in an alias that uses another alias"
+unalias tb_cmd tb_word tb_two tb_three tb_inner
+
 finish_tests

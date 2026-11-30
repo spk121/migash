@@ -44,6 +44,7 @@ lex_status_t lexer_process_cmd_subst_paren(lexer_t *lx)
         lx->cmd_subst_depth = 1;
         lx->cmd_subst_sq = false;
         lx->cmd_subst_dq = false;
+        lx->cmd_subst_dq_stack = 0;
         lx->cmd_subst_case_count = 0;
         lx->cmd_subst_hd_count = 0;
         lx->cmd_subst_hd_active = -1;
@@ -176,6 +177,25 @@ lex_status_t lexer_process_cmd_subst_paren(lexer_t *lx)
             string_append_char(cmd_text, lexer_advance(lx));
             continue;
         }
+        if (c == '\\')
+        {
+            char next = lexer_peek_ahead(lx, 1);
+
+            // Backslash at EOF - need more input
+            if (next == '\0')
+            {
+                return LEX_INCOMPLETE;
+            }
+
+            // Keep the backslash and the escaped character verbatim: the
+            // substitution text is lexed again when it is run. An escaped
+            // quote or parenthesis neither quotes nor nests.
+            string_append_char(cmd_text, lexer_advance(lx));
+            string_append_char(cmd_text, lexer_advance(lx));
+            if (next == '\n' && lexer_at_end(lx))
+                return LEX_INCOMPLETE;
+            continue;
+        }
         if (c == '\'' && !lx->cmd_subst_dq)
         {
             lx->cmd_subst_sq = true;
@@ -185,6 +205,23 @@ lex_status_t lexer_process_cmd_subst_paren(lexer_t *lx)
         if (c == '"')
         {
             lx->cmd_subst_dq = !lx->cmd_subst_dq;
+            string_append_char(cmd_text, lexer_advance(lx));
+            continue;
+        }
+        if (lx->cmd_subst_dq)
+        {
+            /* Inside double quotes only "$(" nests, and the command in it
+             * starts outside quotes; other parentheses are literal. */
+            if (c == '$' && lexer_peek_ahead(lx, 1) == '(')
+            {
+                if (lx->cmd_subst_depth < 64)
+                    lx->cmd_subst_dq_stack |= 1ULL << lx->cmd_subst_depth;
+                lx->cmd_subst_depth++;
+                lx->cmd_subst_dq = false;
+                string_append_char(cmd_text, lexer_advance(lx));
+                string_append_char(cmd_text, lexer_advance(lx));
+                continue;
+            }
             string_append_char(cmd_text, lexer_advance(lx));
             continue;
         }
@@ -226,7 +263,14 @@ lex_status_t lexer_process_cmd_subst_paren(lexer_t *lx)
                 string_append_char(cmd_text, lexer_advance(lx));
                 continue;
             }
-            if (--lx->cmd_subst_depth == 0)
+            if (--lx->cmd_subst_depth > 0 && lx->cmd_subst_depth < 64)
+            {
+                /* back to the quoting in force where this level opened */
+                unsigned long long bit = 1ULL << lx->cmd_subst_depth;
+                lx->cmd_subst_dq = (lx->cmd_subst_dq_stack & bit) != 0;
+                lx->cmd_subst_dq_stack &= ~bit;
+            }
+            if (lx->cmd_subst_depth == 0)
             {
                 lexer_advance(lx); // consume )
 
@@ -255,25 +299,9 @@ lex_status_t lexer_process_cmd_subst_paren(lexer_t *lx)
         }
         else if (c == '(')
         {
+            if (lx->cmd_subst_depth < 64)
+                lx->cmd_subst_dq_stack &= ~(1ULL << lx->cmd_subst_depth);
             lx->cmd_subst_depth++;
-        }
-        else if (c == '\\')
-        {
-            char next = lexer_peek_ahead(lx, 1);
-
-            // Backslash at EOF - need more input
-            if (next == '\0')
-            {
-                return LEX_INCOMPLETE;
-            }
-
-            // Keep the backslash and the escaped character verbatim: the
-            // substitution text is lexed again when it is run.
-            string_append_char(cmd_text, lexer_advance(lx));
-            string_append_char(cmd_text, lexer_advance(lx));
-            if (next == '\n' && lexer_at_end(lx))
-                return LEX_INCOMPLETE;
-            continue;
         }
 
         string_append_char(cmd_text, lexer_advance(lx));

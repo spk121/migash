@@ -2540,6 +2540,9 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
     /* Initialize getopt state for re-entrant parsing */
     struct getopt_state state;
     getopt_state_init(&state);
+    /* Usage errors are reported through the frame, so that the shell treats
+     * them as errors of a special built-in */
+    state.opterr = 0;
 
     /* Use getopt_long_plus_r_string to parse options */
     while ((c = getopt_long_plus_r_string(args, optstring_str, long_options, &longind, &state)) != -1)
@@ -2577,7 +2580,7 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
 
             if (!builtin_set_is_valid_o_arg(state.optarg))
             {
-                fprintf(stderr, "set: invalid -o option: %s\n", state.optarg);
+                frame_set_error_printf(frame, "set: invalid -o option: %s", state.optarg);
                 string_destroy(&optstring_str);
                 return 2;
             }
@@ -2585,9 +2588,12 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
             /* Set or unset the named option based on prefix */
             /* state.opt_plus_prefix = true means +o (unset), false means -o (set) */
             bool value = !state.opt_plus_prefix;
-            if (!frame_set_named_option_cstr(frame, state.optarg, value, state.opt_plus_prefix))
+            /* Turning off an option that is not supported changes nothing
+             * (so "set +o" output can be read back); turning it on fails */
+            if (!frame_set_named_option_cstr(frame, state.optarg, value, state.opt_plus_prefix) &&
+                value)
             {
-                fprintf(stderr, "set: option '%s' not supported yet\n", state.optarg);
+                frame_set_error_printf(frame, "set: option '%s' not supported yet", state.optarg);
                 string_destroy(&optstring_str);
                 return 1;
             }
@@ -2595,12 +2601,13 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
             break;
 
         case '?':
-            /* Error - getopt already printed error message */
+            frame_set_error_printf(frame, "set: invalid option: %c%c",
+                                   state.opt_plus_prefix ? '+' : '-', state.optopt);
             string_destroy(&optstring_str);
             return 2;
 
         default:
-            fprintf(stderr, "set: internal error in option parsing\n");
+            frame_set_error_printf(frame, "set: internal error in option parsing");
             string_destroy(&optstring_str);
             return 2;
         }
@@ -3359,7 +3366,16 @@ static int cd_do_chdir(miga_frame_t *frame,
     if (print_dir)
         printf("%s\n", new_cwd);
 
-    frame_set_persistent_variable_cstr(frame, "OLDPWD", old_cwd);
+    /* OLDPWD is the value PWD had (the logical directory), falling back to
+     * the physical one when PWD is unset or empty */
+    string_t *old_pwd = frame_has_variable_cstr(frame, "PWD") ? frame_get_variable_cstr(frame, "PWD")
+                                                              : NULL;
+    if (old_pwd && !string_empty(old_pwd))
+        frame_set_persistent_variable_cstr(frame, "OLDPWD", string_cstr(old_pwd));
+    else
+        frame_set_persistent_variable_cstr(frame, "OLDPWD", old_cwd);
+    if (old_pwd)
+        string_destroy(&old_pwd);
     frame_set_persistent_variable_cstr(frame, "PWD", new_cwd);
     free(old_cwd); /* from getcwd(3) */
     xfree(new_cwd);
@@ -3642,7 +3658,26 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
         if (frame_has_variable_cstr(frame, "PWD"))
         {
             string_t *pwd_var = frame_get_variable_cstr(frame, "PWD");
-            if (!string_empty(pwd_var))
+            bool usable = !string_empty(pwd_var);
+#ifdef MIGA_POSIX_API
+            /* POSIX: PWD is used only if it is an absolute pathname of the
+             * current directory with no . or .. components; otherwise pwd
+             * behaves as with -P */
+            if (usable)
+            {
+                const char *pw = string_cstr(pwd_var);
+                struct stat st_pwd, st_dot;
+                usable = pw[0] == '/' && strstr(pw, "/./") == NULL && strstr(pw, "/../") == NULL;
+                size_t n = strlen(pw);
+                if (usable && ((n >= 2 && strcmp(pw + n - 2, "/.") == 0) ||
+                               (n >= 3 && strcmp(pw + n - 3, "/..") == 0)))
+                    usable = false;
+                if (usable)
+                    usable = stat(pw, &st_pwd) == 0 && stat(".", &st_dot) == 0 &&
+                             st_pwd.st_dev == st_dot.st_dev && st_pwd.st_ino == st_dot.st_ino;
+            }
+#endif
+            if (usable)
             {
                 printf("%s\n", string_cstr(pwd_var));
                 string_destroy(&pwd_var);
@@ -5640,6 +5675,19 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 }
 #endif
 
+/* Flush a builtin's output stream and report a write error (for example
+ * to a closed standard output). Returns 1 on error, 0 otherwise. */
+static int builtin_finish_output(FILE *out, const char *name)
+{
+    if (fflush(out) != 0 || ferror(out))
+    {
+        fprintf(stderr, "%s: write error: %s\n", name, strerror(errno ? errno : EIO));
+        clearerr(out);
+        return 1;
+    }
+    return 0;
+}
+
 /* ============================================================================
  * echo - Display a line of text
  * ============================================================================
@@ -5701,7 +5749,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
                         fputc('\b', out);
                         break;
                     case 'c':
-                        return 0; /* Stop printing */
+                        return builtin_finish_output(out, "echo"); /* Stop printing */
                     case 'e':
                         fputc('\033', out);
                         break; /* ESC */
@@ -5759,8 +5807,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
         fputc('\n', out);
     }
 
-    fflush(stdout);
-    return 0;
+    return builtin_finish_output(out, "echo");
 }
 
 /* ============================================================================
@@ -6180,7 +6227,8 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
         }
     }
 
-    fflush(out);
+    if (builtin_finish_output(out, "printf"))
+        exit_status = 1;
     return exit_status;
 }
 

@@ -40,6 +40,7 @@ tokenizer_t *tokenizer_create(alias_store_t *aliases)
     tok->aliases = aliases; // does not take ownership
     tok->input_tokens = NULL;
     tok->input_pos = 0;
+    tok->alias_next_pos = -1;
     tok->output_tokens = NULL;
     tok->buffered_tokens = token_list_create(); // Buffer for incomplete compound commands
 
@@ -422,8 +423,9 @@ bool tokenizer_is_alias_eligible(const tokenizer_t *tok, const token_t *token)
     if (tok == NULL || token == NULL)
         return false;
 
-    // Only expand at command positions
-    if (!tok->at_command_position)
+    // Only expand at command positions, or right after an alias whose value
+    // ends in a blank
+    if (!tok->at_command_position && tok->input_pos != tok->alias_next_pos)
         return false;
 
     // Only expand WORD tokens
@@ -529,7 +531,9 @@ tok_status_t tokenizer_expand_alias(tokenizer_t *tok, const char *alias_name)
     bool check_next = tokenizer_alias_ends_with_blank(alias_value);
 
     // Re-lex the alias value
+    int size_before = token_list_size(tok->input_tokens);
     tok_status_t status = tokenizer_relex_text(tok, alias_value);
+    int inserted = token_list_size(tok->input_tokens) - size_before;
 
     tok->expansion_depth--;
 
@@ -546,11 +550,14 @@ tok_status_t tokenizer_expand_alias(tokenizer_t *tok, const char *alias_name)
         return status;
     }
 
-    // If the alias ends with a blank, the next word should be checked for alias expansion
-    if (check_next)
-    {
-        tok->at_command_position = true;
-    }
+    // If the alias ends with a blank, the word after the expansion is also
+    // checked for alias substitution. The expansion's own tokens come first
+    // (and clear at_command_position), so remember where that word is.
+    // An expansion inside the text of an earlier alias that ends in a blank
+    // (alias e2='e ' with e an alias) moves that pending position: the alias
+    // word was removed and 'inserted' tokens took its place.
+    int pending = tok->alias_next_pos > tok->input_pos ? tok->alias_next_pos - 1 + inserted : -1;
+    tok->alias_next_pos = check_next ? tok->input_pos + inserted : pending;
 
     return TOK_OK;
 }
@@ -878,6 +885,7 @@ tok_status_t tokenizer_process(tokenizer_t *tok, token_list_t *input_tokens, tok
     // Set up the context
     tok->input_tokens = input_tokens;
     tok->input_pos = 0;
+    tok->alias_next_pos = -1;
     tok->output_tokens = output_tokens;
     tok->at_command_position = true;
     tokenizer_clear_expanded_aliases(tok);
@@ -902,6 +910,7 @@ tok_status_t tokenizer_process(tokenizer_t *tok, token_list_t *input_tokens, tok
             tok->input_tokens = NULL;
             tok->output_tokens = NULL;
             tok->input_pos = 0;
+            tok->alias_next_pos = -1;
             return status;
         }
     }
@@ -931,6 +940,7 @@ tok_status_t tokenizer_process(tokenizer_t *tok, token_list_t *input_tokens, tok
         tok->input_tokens = NULL;
         tok->output_tokens = NULL;
         tok->input_pos = 0;
+        tok->alias_next_pos = -1;
 
         log_debug("tokenizer_process: END - compound_stack_size=%d, buffered=%d, status=INCOMPLETE",
                   tok->compound_stack_size,
@@ -965,6 +975,7 @@ tok_status_t tokenizer_process(tokenizer_t *tok, token_list_t *input_tokens, tok
     tok->input_tokens = NULL;
     tok->output_tokens = NULL;
     tok->input_pos = 0;
+    tok->alias_next_pos = -1;
 
     log_debug("tokenizer_process: END - compound_stack_size=%d, buffered=%d, output=%d, status=OK",
               tok->compound_stack_size,

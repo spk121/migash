@@ -120,4 +120,25 @@ result=$(cat < "$TMPDIR/cmdsub_test_$$")
 assert_eq "file content" "$result" "command sub with redirection"
 rm -f "$TMPDIR/cmdsub_test_$$"
 
+
+# Parentheses inside quotes within $( ) do not end it
+assert_eq ")" "$(echo ")")" 'double-quoted ) inside $( )'
+assert_eq ")" "$(echo "$(echo ")")")" 'double-quoted ) inside nested $( ) in double quotes'
+assert_eq "(" "$(echo "(")" 'double-quoted ( inside $( )'
+assert_eq 'x"y)' "$(echo "x\"y)")" 'escaped double quote inside a double-quoted string in $( )'
+result="$(echo "a)
+b")"
+assert_eq "a)
+b" "$result" 'quoted ) in a $( ) that spans lines'
+
+
+# A shell error inside $( ) is reported and fails the substitution
+SH="${TEST_SHELL:-sh}"
+err=$($SH -c 'x=$(echo ${u?boom}); echo "st=$?"' 2>&1 >/dev/null)
+assert_eq "nonempty" "${err:+nonempty}" 'an expansion error in $( ) is reported'
+out=$($SH -c 'x=$(readonly r=1; r=2); [ $? -ne 0 ] && echo failed' 2>/dev/null)
+assert_eq "failed" "$out" 'a readonly assignment error in $( ) fails it'
+err=$($SH -c 'x=$(if); echo "st=$?"' 2>&1 >/dev/null)
+assert_eq "nonempty" "${err:+nonempty}" 'a syntax error in $( ) is reported'
+
 finish_tests

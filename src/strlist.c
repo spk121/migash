@@ -158,7 +158,7 @@ strlist_t *strlist_create_from_string_split_char(const string_t *str, char separ
     Expects_ne(separator, '\0');
 
     strlist_t *lst = strlist_create();
-    string_t *separator_str = string_create_from_n_chars(separator, 1);
+    string_t *separator_str = string_create_from_n_chars(1, separator);
     int begin = 0;
 
     while (true)

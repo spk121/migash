@@ -202,4 +202,12 @@ unset IFS
 x=$*
 assert_eq "a b c" "$x" 'x=$* with IFS unset joins with a space'
 
+
+# "${@-word}" and "${@:-word}" give one field per parameter when they are set
+set -- "a b" c
+assert_eq "[a b][c]" "$(printf '[%s]' "${@:-none}")" '"${@:-word}" keeps the parameters apart'
+assert_eq "[a b][c]" "$(printf '[%s]' "${@-x}")" '"${@-word}" keeps the parameters apart'
+set --
+assert_eq "[none]" "$(printf '[%s]' "${@:-none}")" '"${@:-word}" with no parameters gives the word'
+
 finish_tests

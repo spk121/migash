@@ -305,4 +305,63 @@ rm -f "$fr_file"
 assert_eq "A0H1" "$(printf '\101\60\1101')" "printf format \\ddd takes one to three octal digits"
 assert_eq "A A H1" "$(printf '%b %b %b' '\0101' '\101' '\1101')" "printf %b \\0ddd and \\ddd"
 
+
+# -----------------------------
+# echo and printf report write errors
+# -----------------------------
+echo foo >&- 2>/dev/null
+assert_eq "1" "$?" "echo to a closed standard output fails"
+printf x >&- 2>/dev/null
+assert_eq "1" "$?" "printf to a closed standard output fails"
+assert_eq "after" "$(echo after)" "output works again afterwards"
+
+
+# -----------------------------
+# With no command name, redirections apply before assignments are expanded
+# -----------------------------
+result=$($SH -c 'x=$(echo err >&2) 2>&1' 2>/dev/null)
+assert_eq "err" "$result" "a command substitution in an assignment sees the redirection"
+
+
+# -----------------------------
+# Colon-separated search paths: CDPATH and the PATH search of .
+# -----------------------------
+sp_dir="$TMPDIR/migash_search_$$"
+mkdir -p "$sp_dir/target" "$sp_dir/bin"
+printf 'echo sourced\n' > "$sp_dir/bin/sp_dot.sh"
+result=$(cd / && CDPATH=":$sp_dir" && cd target >/dev/null && pwd)
+assert_eq "$sp_dir/target" "$result" "CDPATH with several entries"
+result=$($SH -c "PATH=/usr/bin:$sp_dir/bin:/bin; . sp_dot.sh")
+assert_eq "sourced" "$result" ". finds a file in a later PATH directory"
+rm -rf "$sp_dir"
+
+
+# -----------------------------
+# OLDPWD keeps the logical directory
+# -----------------------------
+ld="$TMPDIR/migash_lpwd_$$"
+mkdir -p "$ld/real"
+ln -s "$ld/real" "$ld/link"
+result=$(cd "$ld/link" && cd .. && echo "$OLDPWD")
+assert_eq "$ld/link" "$result" "OLDPWD is the old PWD, not the physical directory"
+result=$(cd "$ld/link" && cd .. && cd - >/dev/null && pwd)
+assert_eq "$ld/link" "$result" "cd - returns to the logical directory"
+rm -rf "$ld"
+
+
+# -----------------------------
+# pwd ignores a PWD that does not name the current directory
+# -----------------------------
+result=$(cd / && PWD=/no/such/dir_$$ && pwd)
+assert_eq "/" "$result" "pwd with a bogus PWD prints the real directory"
+
+
+# -----------------------------
+# The shell checks the PWD it inherits
+# -----------------------------
+result=$(cd / && PWD=/no/such/dir_$$ $SH -c 'echo "$PWD"')
+assert_eq "/" "$result" "a bogus PWD from the environment is replaced"
+result=$(cd / && env -u PWD $SH -c 'echo "$PWD"' 2>/dev/null || echo /)
+assert_eq "/" "$result" "PWD is set when the environment has none"
+
 finish_tests
