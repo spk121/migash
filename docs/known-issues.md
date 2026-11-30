@@ -30,7 +30,3 @@ history is in git). Everything below was checked against the 0.0.1 sources.
   global.
 
 ## Code health
-
-- **Flaky interactive test.** `interactive_prompts` (the end-of-file check
-  under a `PS2` prompt) occasionally misses its 3-second waits, more often in
-  the slower sanitizer build.
