@@ -129,6 +129,12 @@ shell_t *shell_create(const shell_cfg_t *cfg)
     return sh;
 }
 
+miga_exec_t *shell_get_executor(shell_t *sh)
+{
+    Expects_not_null(sh);
+    return sh->executor;
+}
+
 void shell_destroy(shell_t **sh)
 {
     Expects_not_null(sh);

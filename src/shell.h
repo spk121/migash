@@ -83,6 +83,9 @@ typedef struct
 typedef struct shell_t shell_t;
 
 shell_t *shell_create(const shell_cfg_t *opts);
+
+// The executor the shell runs (to configure before shell_execute()).
+miga_exec_t *shell_get_executor(shell_t *sh);
 void     shell_destroy(shell_t **sh);
 
 // Cleanup function for arena allocator.

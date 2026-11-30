@@ -376,6 +376,9 @@ set(MIGASH_LIB_SOURCES
     src/variable_store.c
     src/variable_store.h
     src/xalloc.c
+    src/shell.c
+    src/shell.h
+    src/shell_main.c
 )
 
 # The public headers, so that IDEs list them.
@@ -424,10 +427,10 @@ endif()
 # Executable: migash
 # ============================================================================
 #
-# main.c and shell.c are the shell program. They may use only the public API in
-# include/, which the shared-library build enforces through hidden visibility.
+# main.c is the shell program: a call of exec_shell_main(), which is in the
+# library (shell_main.c and shell.c) so that embedding programs can use it.
 
-add_executable(migash src/main.c src/shell.c src/shell.h)
+add_executable(migash src/main.c)
 target_link_libraries(migash PRIVATE migash_lib)
 target_include_directories(migash PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -534,6 +537,21 @@ foreach(test_src ${MIGASH_EMBED_TEST_SOURCES})
         TIMEOUT 60
     )
 endforeach()
+
+# A customised migash built on exec_shell_main(), run as a shell.
+add_executable(embed_shell test/embed/embed_shell.c)
+target_link_libraries(embed_shell PRIVATE migash_lib)
+set_target_properties(embed_shell PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test)
+add_test(NAME embed_shell_main
+    COMMAND embed_shell -c "hello there; hello; type hello; command -v miga_cat || echo no-miga_cat; echo name=$0" myname)
+set_tests_properties(embed_shell_main PROPERTIES
+    PASS_REGULAR_EXPRESSION "^hello, there\nhello, world\nhello is a shell builtin \\(embed_shell\\)\nno-miga_cat\nname=myname\n$"
+    TIMEOUT 60)
+add_test(NAME embed_shell_init_failure COMMAND embed_shell -c "echo should-not-run")
+set_tests_properties(embed_shell_init_failure PROPERTIES
+    ENVIRONMENT "EMBED_SHELL_FAIL_INIT=1"
+    WILL_FAIL TRUE
+    TIMEOUT 60)
 
 # End-to-end shell tests: run the POSIX conformance scripts under the built shell.
 # These need a POSIX sh to drive the runner and a shell that can fork, so they

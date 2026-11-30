@@ -72,6 +72,25 @@ MIGA_API void exec_library_shutdown(void);
 MIGA_API int exec_builtin_api_version(void);
 
 /**
+ * Called by exec_shell_main() after the executor has been created and
+ * configured from the command line, before the shell runs: the place for an
+ * embedding program to define builtins. Returning false ends start-up, and
+ * exec_shell_main() returns 2.
+ */
+typedef bool (*exec_init_fn_t)(miga_exec_t *executor, void *context);
+
+/**
+ * migash's start-up, for a program that is a customised migash: parse ARGV as
+ * migash does (options, -c, a script file, standard input, interactive mode),
+ * call INIT (which may be NULL) with CONTEXT, run the shell, and return its
+ * exit status. It calls exec_library_init() and exec_library_shutdown()
+ * itself. migash's own main() is exec_shell_main(argc, argv, NULL, NULL); with
+ * an INIT the migash greeting and farewell of an interactive session are left
+ * out.
+ */
+MIGA_API int exec_shell_main(int argc, char **argv, exec_init_fn_t init, void *context);
+
+/**
  * Destroy an executor and free all associated memory.
  * Safe to call with a pointer to NULL.
  *
