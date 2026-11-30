@@ -260,4 +260,8 @@ result=$($SH -c "trap 'echo \"T\$?\"' USR1; (kill -USR1 \$\$; exit 3); echo \"af
 assert_eq "T3
 after=3" "$result" "\$? in the trap is the subshell's status and is kept"
 
+# Signal names in trap are accepted in lower case too, as by kill
+result=$($SH -c "trap 'echo got' usr1; kill -s USR1 \$\$; trap - usr1; trap" 2>&1)
+assert_eq "got" "$result" "trap accepts a lower-case signal name"
+
 finish_tests
