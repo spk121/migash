@@ -242,4 +242,11 @@ case $result in "c body"*"st=0") r=ok ;; *) r="$result" ;; esac
 assert_eq "ok" "$r" "a here-document ended by end of file (-c)"
 rm -f "$HD_EOF"
 
+# A delimiter word continued on the next line by backslash-newline
+printf '%s\n' 'cat <<E\' 'OF' 'continued delimiter' 'EOF' 'echo after' > "${TMPDIR:-/tmp}/hd_cont_$$.sh"
+result=$($SH "${TMPDIR:-/tmp}/hd_cont_$$.sh" 2>&1)
+assert_eq "continued delimiter
+after" "$result" "a here-document delimiter continued by backslash-newline"
+rm -f "${TMPDIR:-/tmp}/hd_cont_$$.sh"
+
 finish_tests
