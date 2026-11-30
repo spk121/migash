@@ -266,4 +266,13 @@ result=$($SH -c "PATH=$mgdir:\$PATH; mg_path_cmd" 2>&1)
 assert_eq "found" "$result" "a command is found in a directory added to PATH"
 rm -rf "$mgdir"
 
+
+# -----------------------------
+# PPID is the process ID of the shell's parent
+# -----------------------------
+$SH -c 'echo $PPID' > "$TMPDIR/migash_ppid_$$"
+read result < "$TMPDIR/migash_ppid_$$"
+rm -f "$TMPDIR/migash_ppid_$$"
+assert_eq "$$" "$result" "PPID of a child shell is this shell's PID"
+
 finish_tests
