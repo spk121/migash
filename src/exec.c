@@ -2939,9 +2939,16 @@ static void run_trap_action(miga_exec_t *executor, const string_t *action)
     int saved_status = current->last_exit_status;
     int saved_exec_status = executor->last_exit_status;
 
+    int saved_entry_status = executor->trap_entry_status;
+    executor->trap_entry_status = saved_status;
+    executor->trap_depth++;
+
     miga_frame_t *trap_frame = exec_frame_push(current, EXEC_FRAME_TRAP, executor, NULL);
     miga_exec_status_t status = frame_execute_string(trap_frame, action);
     exec_frame_pop(&trap_frame);
+
+    executor->trap_depth--;
+    executor->trap_entry_status = saved_entry_status;
 
     if (status == MIGA_EXEC_STATUS_ERROR)
     {

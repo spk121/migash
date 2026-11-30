@@ -582,7 +582,11 @@ int builtin_exit(miga_frame_t *frame, const strlist_t *args)
     Expects_not_null(args);
 
 
+    /* With no operand the status is $?; inside a trap action it is the value
+     * $? had when the action started (XCU exit) */
     int exit_status = frame_get_last_exit_status(frame);
+    if (frame->executor && frame->executor->trap_depth > 0)
+        exit_status = frame->executor->trap_entry_status;
 
     // Parse optional exit status argument
     if (strlist_size(args) > 1)
