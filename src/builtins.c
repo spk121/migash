@@ -1474,6 +1474,23 @@ static int read_assign_fields(miga_frame_t *frame, const strlist_t *args, int fi
             if (*ifs)
                 while (end > pos && lit[end - 1] == '0' && read_char_is_ifs_white(text[end - 1], ifs))
                     end--;
+            /* If what remains is a single field followed by one non-whitespace
+             * IFS delimiter ("2:" or "2 :"), the delimiter is not part of the
+             * value (POSIX.1-2024 read). */
+            if (*ifs && end > pos && lit[end - 1] == '0' && read_char_is_ifs(text[end - 1], ifs) &&
+                !read_char_is_ifs_white(text[end - 1], ifs))
+            {
+                int field_end = end - 1;
+                while (field_end > pos && lit[field_end - 1] == '0' &&
+                       read_char_is_ifs_white(text[field_end - 1], ifs))
+                    field_end--;
+                bool single = true;
+                for (int j = pos; j < field_end; j++)
+                    if (lit[j] == '0' && read_char_is_ifs(text[j], ifs))
+                        single = false;
+                if (single)
+                    end = field_end;
+            }
             for (int j = pos; j < end; j++)
                 string_append_char(value, text[j]);
             pos = len;
