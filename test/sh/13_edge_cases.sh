@@ -315,4 +315,11 @@ printf x >&- 2>/dev/null
 assert_eq "1" "$?" "printf to a closed standard output fails"
 assert_eq "after" "$(echo after)" "output works again afterwards"
 
+
+# -----------------------------
+# With no command name, redirections apply before assignments are expanded
+# -----------------------------
+result=$($SH -c 'x=$(echo err >&2) 2>&1' 2>/dev/null)
+assert_eq "err" "$result" "a command substitution in an assignment sees the redirection"
+
 finish_tests

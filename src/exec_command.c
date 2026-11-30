@@ -801,17 +801,20 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             cmd_exit_status = 1;
             goto done_execution;
         }
-        exec_redirect_restore_redirections(frame, runtime_redirs);
+        /* XCU 2.9.1: the redirections are performed before the assignments
+         * are expanded, so a command substitution in a value sees them */
         if (assign_tokens && token_list_size(assign_tokens) > 0)
         {
             miga_exec_status_t assign_st = apply_prefix_assignments(frame, frame->variables, node);
             if (assign_st != MIGA_EXEC_STATUS_OK)
             {
+                exec_redirect_restore_redirections(frame, runtime_redirs);
                 status = assign_st;
                 cmd_exit_status = 1;
                 goto done_execution;
             }
         }
+        exec_redirect_restore_redirections(frame, runtime_redirs);
         cmd_exit_status = frame->subst_status_valid ? frame->last_exit_status : 0;
         frame->subst_status_valid = false;
         goto done_execution;
