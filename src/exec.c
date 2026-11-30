@@ -2945,7 +2945,20 @@ static void run_trap_action(miga_exec_t *executor, const string_t *action)
 
     miga_frame_t *trap_frame = exec_frame_push(current, EXEC_FRAME_TRAP, executor, NULL);
     miga_exec_status_t status = frame_execute_string(trap_frame, action);
+    /* A return, break or continue in the action takes effect where the
+     * shell was interrupted, as in dash and bash (XCU "return": a return in
+     * a trap action returns from the function that was running) */
+    miga_frame_flow_t flow = trap_frame->pending_control_flow;
+    int flow_depth = trap_frame->pending_flow_depth;
+    int action_status = trap_frame->last_exit_status;
     exec_frame_pop(&trap_frame);
+    bool hands_on_flow = flow == MIGA_FRAME_FLOW_RETURN || flow == MIGA_FRAME_FLOW_BREAK ||
+                         flow == MIGA_FRAME_FLOW_CONTINUE;
+    if (hands_on_flow)
+    {
+        current->pending_control_flow = flow;
+        current->pending_flow_depth = flow_depth;
+    }
 
     executor->trap_depth--;
     executor->trap_entry_status = saved_entry_status;
@@ -2960,7 +2973,13 @@ static void run_trap_action(miga_exec_t *executor, const string_t *action)
         }
     }
 
-    if (!executor->exit_requested)
+    if (hands_on_flow && flow == MIGA_FRAME_FLOW_RETURN)
+    {
+        /* the status the function returns with */
+        current->last_exit_status = action_status;
+        executor->last_exit_status = action_status;
+    }
+    else if (!executor->exit_requested)
     {
         current->last_exit_status = saved_status;
         executor->last_exit_status = saved_exec_status;

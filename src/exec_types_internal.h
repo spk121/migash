@@ -200,6 +200,11 @@ struct miga_exec_t
     bool sigquit_ignored_on_entry;
     bool sigterm_ignored_on_entry;
     bool in_background_job; /* this process is (inside) a background job */
+    /* Set in a forked subshell whose body is one simple command: if that
+     * command is external, it is exec'ed in place of the subshell instead of
+     * in a further child, so that $! (and a signal sent to it) is the
+     * command's own process. Taken (and cleared) by the next simple command. */
+    bool exec_in_place_pending;
 
     /* set -e bookkeeping: > 0 while executing a context in which errexit is
      * ignored (if/while/until conditions, the left side of && and ||, a
@@ -420,7 +425,6 @@ struct miga_frame_t
 #endif
     int loop_depth;       /* 0 if not in loop, else depth of nested loops */
     int last_exit_status; /* $? */
-    int last_bg_pid;      /* $! */
 
     /* Control flow state (set by builtins like return, break, continue) */
     miga_frame_flow_t pending_control_flow;

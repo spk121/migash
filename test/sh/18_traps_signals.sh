@@ -240,4 +240,38 @@ assert_eq "3" "$?" "exit in an EXIT trap keeps the status given to exit"
 $SH -c "trap 'echo x; exit' EXIT; (exit 5)" >/dev/null 2>&1
 assert_eq "5" "$?" "exit in an EXIT trap keeps the status of the last command"
 
+# kill -l with a number that stands for no signal is an error
+SH="${TEST_SHELL:-sh}"
+for n in 999 128 4294967311; do
+    result=$($SH -c "kill -l $n" 2>/dev/null; echo "st=$?")
+    case $result in st=0) r=bad ;; st=*) r=ok ;; *) r=bad ;; esac
+    assert_eq "ok" "$r" "kill -l $n fails without output"
+done
+
+# A trapped signal that arrives while a pipeline or subshell runs has its
+# action run as soon as that command completes, before the next command
+for c in 'kill -USR1 $$ | cat; echo after' '(kill -USR1 $$); echo after' \
+         'true | kill -USR1 $$ && echo after'; do
+    result=$($SH -c "trap 'echo T' USR1; $c" 2>&1)
+    assert_eq "T
+after" "$result" "trap runs right after: $c"
+done
+result=$($SH -c "trap 'echo \"T\$?\"' USR1; (kill -USR1 \$\$; exit 3); echo \"after=\$?\"" 2>&1)
+assert_eq "T3
+after=3" "$result" "\$? in the trap is the subshell's status and is kept"
+
+# Signal names in trap are accepted in lower case too, as by kill
+result=$($SH -c "trap 'echo got' usr1; kill -s USR1 \$\$; trap - usr1; trap" 2>&1)
+assert_eq "got" "$result" "trap accepts a lower-case signal name"
+
+# return in a trap action returns from the function that was running;
+# break and continue act on the loop that was running (as in dash and bash)
+result=$($SH -c "trap 'return 7' USR1; f() { kill -USR1 \$\$; echo no; }; f; echo \"st=\$?\"" 2>&1)
+assert_eq "st=7" "$result" "return in a trap action returns from the function"
+result=$($SH -c "trap 'break' USR1; for i in 1 2 3; do echo \$i; kill -USR1 \$\$; done; echo end" 2>&1)
+assert_eq "1
+end" "$result" "break in a trap action leaves the loop"
+result=$($SH -c "trap 'continue' USR1; for i in 1 2; do kill -USR1 \$\$; echo no; done; echo end" 2>&1)
+assert_eq "end" "$result" "continue in a trap action goes on with the loop"
+
 finish_tests

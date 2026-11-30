@@ -124,4 +124,31 @@ assert_eq "yes" "$r" "jobs -p writes only the process group ID"
 result=$($SH -c '(exit 3) & sleep 0.3; jobs' 2>/dev/null)
 assert_eq "[1] + Done(3) ( exit 3 )" "$result" "a job that failed is listed as Done(code)"
 
+# wait: an operand that is not a process ID or job ID is an error (1-126),
+# not an unknown process (127)
+SH="${TEST_SHELL:-sh}"
+$SH -c 'wait notapid' 2>/dev/null
+st=$?
+case $st in 0|127) r=bad ;; *) [ "$st" -lt 127 ] && r=ok || r=bad ;; esac
+assert_eq "ok" "$r" "wait with an invalid operand fails with an error status"
+
+# $! is the process ID of the background command itself, so a signal sent
+# to it reaches the command (not an intermediate shell)
+result=$($SH -c 'sleep 5 & p=$!; sleep 0.2; ps -o comm= -p "$p"; kill "$p"; wait "$p"; echo "st=$?"' 2>/dev/null)
+assert_eq "sleep
+st=143" "$result" "\$! is the background command's own process"
+result=$($SH -c '(sleep 5) & p=$!; sleep 0.2; ps -o comm= -p "$p"; kill "$p"; wait "$p"' 2>/dev/null)
+assert_eq "sleep" "$result" "\$! of a one-command subshell in the background is the command"
+
+# $! is set by an asynchronous list wherever it is started: in a loop, a
+# function, a brace group or an if
+result=$($SH -c 'for i in 1 2 3; do (exit $i) & done; wait $!; echo "$?"
+f() { (exit 9) & }; f; wait $!; echo "$?"
+{ (exit 4) & }; wait $!; echo "$?"
+if true; then (exit 5) & fi; wait $!; echo "$?"' 2>&1)
+assert_eq "3
+9
+4
+5" "$result" "\$! is set by a background job started in a compound command"
+
 finish_tests

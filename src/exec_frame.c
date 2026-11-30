@@ -464,7 +464,6 @@ miga_frame_t *exec_frame_push(miga_frame_t *parent, exec_frame_type_t type, miga
     }
 
     frame->last_exit_status = parent ? parent->last_exit_status : 0;
-    frame->last_bg_pid = parent ? parent->last_bg_pid : 0;
 
     /* Control flow state */
     frame->pending_control_flow = MIGA_FRAME_FLOW_NORMAL;
@@ -574,7 +573,6 @@ miga_frame_t *exec_frame_create_top_level(miga_exec_t *exec)
     }
 
     frame->last_exit_status = exec->last_exit_status;
-    frame->last_bg_pid = exec->last_background_pid;
 
     frame->executor->top_frame = frame;
     frame->executor->current_frame = frame;
@@ -1019,12 +1017,16 @@ static exec_frame_execute_result_t exec_frame_execute_condition_loop(miga_frame_
      return exec_in_frame(parent, EXEC_FRAME_BACKGROUND_JOB, &params);
  }
 
+ static void run_traps_after_command(miga_frame_t *frame, exec_frame_execute_result_t *result);
+
  exec_frame_execute_result_t exec_frame_execute_subshell(miga_frame_t *parent, ast_node_t *body)
  {
      exec_params_t params = {
          .body = body,
      };
-     return exec_in_frame(parent, EXEC_FRAME_SUBSHELL, &params);
+     exec_frame_execute_result_t result = exec_in_frame(parent, EXEC_FRAME_SUBSHELL, &params);
+     run_traps_after_command(parent, &result);
+     return result;
  }
 
 exec_frame_execute_result_t exec_frame_execute_brace_group(miga_frame_t *parent, ast_node_t *node,
@@ -1155,6 +1157,37 @@ fail:
 
 #endif
 
+#ifdef MIGA_POSIX_API
+/* True when BODY is just one simple command or subshell: possibly inside a
+ * one-item command list that does not put it in the background, or a
+ * one-command pipeline that does not negate it. A forked subshell with such a
+ * body can let that command take over its process. */
+static bool body_is_single_command(const ast_node_t *body)
+{
+    while (body)
+    {
+        if (body->type == AST_SIMPLE_COMMAND || body->type == AST_SUBSHELL)
+            return true;
+        if (body->type == AST_COMMAND_LIST)
+        {
+            if (ast_node_list_size(body->data.command_list.items) != 1 ||
+                cmd_separator_list_get(body->data.command_list.separators, 0) == CMD_EXEC_BACKGROUND)
+                return false;
+            body = ast_node_list_get(body->data.command_list.items, 0);
+        }
+        else if (body->type == AST_PIPELINE)
+        {
+            if (body->data.pipeline.is_negated || ast_node_list_size(body->data.pipeline.commands) != 1)
+                return false;
+            body = ast_node_list_get(body->data.pipeline.commands, 0);
+        }
+        else
+            return false;
+    }
+    return false;
+}
+#endif
+
 /**
  * Main entry point for frame execution.
  */
@@ -1166,8 +1199,16 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
     const exec_frame_policy_t *policy = &EXEC_FRAME_POLICIES[type];
     exec_frame_execute_result_t result = {0};
 
+    /* A forked subshell whose last act is this subshell runs it in its own
+     * process instead of in a further child */
+    bool take_over_process = false;
+#ifdef MIGA_POSIX_API
+    take_over_process = exec->exec_in_place_pending && type == EXEC_FRAME_SUBSHELL;
+    exec->exec_in_place_pending = false;
+#endif
+
     /* Handle forking if required */
-    if (policy->process.forks)
+    if (policy->process.forks && !take_over_process)
     {
 #ifdef MIGA_POSIX_API
         fflush(stdout);
@@ -1187,7 +1228,10 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
             if (policy->classification.is_background)
             {
                 /* Background job: record and return immediately */
-                parent->last_bg_pid = pid;
+                /* $! belongs to the shell, not to the frame (a loop, a
+                 * function, a brace group) that started the job */
+                exec->last_background_pid = (int)pid;
+                exec->last_background_pid_set = true;
                 string_t *cmdline =
                     params ? strlist_join(params->command_args, " ") : string_create_from_cstr("");
                 int job_id = job_store_add(exec->jobs, cmdline, true /* is_background */);
@@ -1243,6 +1287,15 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
         /* Continue without forking */
 #endif
     }
+
+#ifdef MIGA_POSIX_API
+    /* In a forked subshell (or one that took over a process) whose body is a
+     * single command, let that command take over this process too */
+    if (policy->process.forks)
+        exec->exec_in_place_pending = (type == EXEC_FRAME_SUBSHELL || type == EXEC_FRAME_BACKGROUND_JOB) &&
+                                      params && !params->redirections && params->body &&
+                                      body_is_single_command(params->body);
+#endif
 
     /* Create and initialize the frame */
     miga_frame_t *frame = exec_frame_push(parent, type, exec, params);
@@ -1791,6 +1844,41 @@ exec_frame_execute_result_t exec_frame_execute_and_or_list(miga_frame_t *frame, 
     return result;
 }
 
+/* A trapped signal that arrived while a command ran (in this process or in a
+ * child: a pipeline, a subshell) has its action run as soon as the command
+ * completes, before the next one (XCU 2.11), with $? the command's status.
+ * An exit inside the action unwinds, carrying its status. */
+static void run_traps_after_command(miga_frame_t *frame, exec_frame_execute_result_t *result)
+{
+    if (!trap_store_any_pending())
+        return;
+    if (result->has_exit_status)
+        frame->last_exit_status = result->exit_status;
+    if (exec_run_pending_traps(frame->executor))
+    {
+        /* exit inside the action: carry its status, not the command's, so
+         * that the enclosing list does not overwrite it */
+        if (result->flow == MIGA_FRAME_FLOW_NORMAL)
+            result->flow = MIGA_FRAME_FLOW_TOP;
+        result->has_exit_status = true;
+        result->exit_status = frame->executor->last_exit_status;
+    }
+    else if (frame->pending_control_flow != MIGA_FRAME_FLOW_NORMAL &&
+             result->flow == MIGA_FRAME_FLOW_NORMAL)
+    {
+        /* return, break or continue inside the action */
+        result->flow = frame->pending_control_flow;
+        result->flow_depth = frame->pending_flow_depth;
+        frame->pending_control_flow = MIGA_FRAME_FLOW_NORMAL;
+        frame->pending_flow_depth = 0;
+        if (result->flow == MIGA_FRAME_FLOW_RETURN)
+        {
+            result->has_exit_status = true;
+            result->exit_status = frame->last_exit_status;
+        }
+    }
+}
+
 exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast_node_t *list)
 {
     Expects_not_null(frame);
@@ -1806,6 +1894,7 @@ exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast
         frame->executor->errexit_ignore_depth++;
     exec_frame_execute_result_t result =
         exec_frame_execute_pipeline_group(frame, commands, is_negated);
+    run_traps_after_command(frame, &result);
     if (is_negated)
         frame->executor->errexit_ignore_depth--;
     else
@@ -1830,17 +1919,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command(miga_frame_t *fram
     frame->pending_control_flow = MIGA_FRAME_FLOW_NORMAL;
     frame->pending_flow_depth = 0;
 
-    /* A trapped signal that arrived during the command runs its action now,
-     * before the next command (XCU 2.11). An exit inside the action unwinds. */
-    if (trap_store_any_pending() && exec_run_pending_traps(frame->executor))
-    {
-        /* exit inside the action: unwind, and carry its status, not the
-         * command's, so that the enclosing list does not overwrite it. */
-        if (result.flow == MIGA_FRAME_FLOW_NORMAL)
-            result.flow = MIGA_FRAME_FLOW_TOP;
-        result.has_exit_status = true;
-        result.exit_status = frame->executor->last_exit_status;
-    }
+    run_traps_after_command(frame, &result);
 
     exec_frame_apply_errexit(frame, &result);
 
@@ -3096,9 +3175,10 @@ miga_exec_status_t exec_frame_string_core(miga_frame_t *frame, const char *input
      * record it so the caller reading the stream stops. */
     if (result.flow == MIGA_FRAME_FLOW_RETURN || result.flow == MIGA_FRAME_FLOW_TOP)
         frame->pending_control_flow = result.flow;
-    /* break and continue in an eval string are aimed at loops around the
-     * eval command: keep them for frame_execute_eval_string_cstr(). */
-    if (frame->type == EXEC_FRAME_EVAL &&
+    /* break and continue in an eval string or a trap action are aimed at
+     * loops around the eval command or the interrupted command: keep them
+     * for frame_execute_eval_string_cstr() or run_trap_action(). */
+    if ((frame->type == EXEC_FRAME_EVAL || frame->type == EXEC_FRAME_TRAP) &&
         (result.flow == MIGA_FRAME_FLOW_BREAK || result.flow == MIGA_FRAME_FLOW_CONTINUE))
     {
         frame->pending_control_flow = result.flow;

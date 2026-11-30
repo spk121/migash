@@ -606,6 +606,23 @@ int trap_signal_name_to_number(const char *name)
 {
     Expects_not_null(name);
 
+    /* Signal names are matched without regard to case, as in kill and in
+     * other shells (an extension POSIX allows) */
+    char upper[16];
+    size_t len = strlen(name);
+    if (len >= sizeof upper)
+        return -1;
+    for (size_t i = 0; i <= len; i++)
+        upper[i] = (name[i] >= 'a' && name[i] <= 'z') ? (char)(name[i] - 'a' + 'A') : name[i];
+    name = upper;
+    /* A SIG prefix is allowed too, as in kill (but not for EXIT) */
+    if (strncmp(name, "SIG", 3) == 0 && name[3] != '\0')
+    {
+        if (strcmp(name + 3, "EXIT") == 0)
+            return -1;
+        name += 3;
+    }
+
     // Handle special case: EXIT (signal 0)
     if (strcmp(name, "EXIT") == 0)
         return 0;

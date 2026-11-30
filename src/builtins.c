@@ -580,13 +580,13 @@ int builtin_exec(miga_frame_t *frame, const strlist_t *args)
 
     _execvp(argv[0], argv);
     // If _execvp returns, it failed
-    fprintf(stderr, "exec: %s: %s\n", argv[0], strerror(errno));
+    fprintf(builtin_stderr(frame), "exec: %s: %s\n", argv[0], strerror(errno));
     xfree(argv);
     return 127;
 #else
     (void)frame;
     (void)args;
-    fprintf(stderr, "exec: not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "exec: not supported on this platform\n");
     return 127;
 #endif
 }
@@ -679,8 +679,8 @@ int builtin_export(miga_frame_t *frame, const strlist_t *args)
         {
             if (*p != 'p')
             {
-                fprintf(stderr, "export: -%c: invalid option\n", *p);
-                fprintf(stderr, "export: usage: export [-p] [name[=value] ...]\n");
+                fprintf(builtin_stderr(frame), "export: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "export: usage: export [-p] [name[=value] ...]\n");
                 return 2;
             }
             print_mode = true;
@@ -955,7 +955,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         {
             /* It is unspecified in the standard if LINENO can be made readonly. We'll go with
              * 'no'*/
-            fprintf(stderr, "readonly: variable 'LINENO' cannot be made readonly\n");
+            fprintf(builtin_stderr(frame), "readonly: variable 'LINENO' cannot be made readonly\n");
             exit_status = 1;
         }
         else
@@ -1219,7 +1219,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
 
             if (signo < 0)
             {
-                fprintf(stderr, "trap: %s: invalid signal specification\n", spec);
+                fprintf(builtin_stderr(frame), "trap: %s: invalid signal specification\n", spec);
                 exit_status = 1;
                 continue;
             }
@@ -1335,7 +1335,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
 
         if (signo < 0)
         {
-            fprintf(stderr, "trap: %s: invalid signal specification\n", spec);
+            fprintf(builtin_stderr(frame), "trap: %s: invalid signal specification\n", spec);
             exit_status = 1;
             continue;
         }
@@ -1343,7 +1343,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
         /* Check if signal is valid but unsupported */
         if (signo > 0 && frame_trap_name_is_unsupported(frame_trap_number_to_name(signo)))
         {
-            fprintf(stderr, "trap: %s: signal not supported on this platform\n", spec);
+            fprintf(builtin_stderr(frame), "trap: %s: signal not supported on this platform\n", spec);
             exit_status = 1;
             continue;
         }
@@ -1361,7 +1361,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
 
         if (!success)
         {
-            fprintf(stderr, "trap: failed to set trap for %s\n", spec);
+            fprintf(builtin_stderr(frame), "trap: failed to set trap for %s\n", spec);
             exit_status = 1;
         }
     }
@@ -1444,7 +1444,7 @@ static bool read_char_is_ifs_white(char c, const char *ifs)
 /* Collect one line from the byte source. literal gets '1' for each byte that a
  * backslash protected, '0' otherwise. Returns 0, 1 at end of file, 2 on a read
  * error (reported). */
-static int read_collect_line(read_byte_fn get_byte, void *ctx, bool raw, string_t *line,
+static int read_collect_line(miga_frame_t *frame, read_byte_fn get_byte, void *ctx, bool raw, string_t *line,
                              string_t *literal)
 {
     for (;;)
@@ -1452,7 +1452,7 @@ static int read_collect_line(read_byte_fn get_byte, void *ctx, bool raw, string_
         int b = get_byte(ctx);
         if (b == READ_BYTE_ERROR)
         {
-            fprintf(stderr, "read: read error\n");
+            fprintf(builtin_stderr(frame), "read: read error\n");
             return 2;
         }
         if (b == READ_BYTE_EOF)
@@ -1559,12 +1559,12 @@ static int read_assign_fields(miga_frame_t *frame, const strlist_t *args, int fi
         string_destroy(&value);
         if (err == VAR_STORE_ERROR_READ_ONLY)
         {
-            fprintf(stderr, "read: %s: is read only\n", string_cstr(name));
+            fprintf(builtin_stderr(frame), "read: %s: is read only\n", string_cstr(name));
             status = 2;
         }
         else if (err != VAR_STORE_ERROR_NONE)
         {
-            fprintf(stderr, "read: %s: not a valid identifier\n", string_cstr(name));
+            fprintf(builtin_stderr(frame), "read: %s: not a valid identifier\n", string_cstr(name));
             status = 2;
         }
     }
@@ -1602,8 +1602,8 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
                 raw = true;
             else
             {
-                fprintf(stderr, "read: -%c: invalid option\n", *p);
-                fprintf(stderr, "read: usage: read [-r] var...\n");
+                fprintf(builtin_stderr(frame), "read: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "read: usage: read [-r] var...\n");
                 return 2;
             }
         }
@@ -1612,7 +1612,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
 
     if (first_name >= argc)
     {
-        fprintf(stderr, "read: usage: read [-r] var...\n");
+        fprintf(builtin_stderr(frame), "read: usage: read [-r] var...\n");
         return 2;
     }
 
@@ -1626,7 +1626,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
     FILE *in = builtin_stdin(frame);
     if (!in)
     {
-        fprintf(stderr, "read: standard input is not available\n");
+        fprintf(builtin_stderr(frame), "read: standard input is not available\n");
         return 1;
     }
     read_byte_fn get_byte = read_byte_from_stream;
@@ -1635,7 +1635,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
 
     string_t *line = string_create();
     string_t *literal = string_create(); /* '1' or '0' per byte of line */
-    int read_status = read_collect_line(get_byte, ctx, raw, line, literal);
+    int read_status = read_collect_line(frame, get_byte, ctx, raw, line, literal);
     int assign_status = read_assign_fields(frame, args, first_name, line, literal);
     string_destroy(&line);
     string_destroy(&literal);
@@ -1754,8 +1754,8 @@ int builtin_umask(miga_frame_t *frame, const strlist_t *args)
                 symbolic = true;
             else
             {
-                fprintf(stderr, "umask: -%c: invalid option\n", *p);
-                fprintf(stderr, "umask: usage: umask [-S] [mask]\n");
+                fprintf(builtin_stderr(frame), "umask: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "umask: usage: umask [-S] [mask]\n");
                 return 2;
             }
         }
@@ -1777,7 +1777,7 @@ int builtin_umask(miga_frame_t *frame, const strlist_t *args)
     }
     if (first_operand + 1 < argc)
     {
-        fprintf(stderr, "umask: too many arguments\n");
+        fprintf(builtin_stderr(frame), "umask: too many arguments\n");
         return 2;
     }
 
@@ -1792,14 +1792,14 @@ int builtin_umask(miga_frame_t *frame, const strlist_t *args)
         unsigned long v = strtoul(spec, NULL, 8);
         if (v > 0777)
         {
-            fprintf(stderr, "umask: %s: octal number out of range\n", spec);
+            fprintf(builtin_stderr(frame), "umask: %s: octal number out of range\n", spec);
             return 1;
         }
         new_mask = (mode_t)v;
     }
     else if (!umask_parse_symbolic(spec, current, &new_mask))
     {
-        fprintf(stderr, "umask: %s: invalid symbolic mode\n", spec);
+        fprintf(builtin_stderr(frame), "umask: %s: invalid symbolic mode\n", spec);
         return 1;
     }
 
@@ -1935,7 +1935,7 @@ static bool command_describe(miga_frame_t *frame, const char *name, bool verbose
     {
     case CMD_KIND_NONE:
         if (verbose)
-            fprintf(stderr, "%s: not found\n", name);
+            fprintf(builtin_stderr(frame), "%s: not found\n", name);
         return false;
     case CMD_KIND_KEYWORD:
         fprintf(out, verbose ? "%s is a shell keyword\n" : "%s\n", name);
@@ -2009,8 +2009,8 @@ int builtin_command(miga_frame_t *frame, const strlist_t *args)
                 verbose = true;
             else
             {
-                fprintf(stderr, "command: -%c: invalid option\n", *p);
-                fprintf(stderr, "command: usage: command [-p] [-v | -V] name [argument...]\n");
+                fprintf(builtin_stderr(frame), "command: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "command: usage: command [-p] [-v | -V] name [argument...]\n");
                 return 2;
             }
         }
@@ -2023,7 +2023,7 @@ int builtin_command(miga_frame_t *frame, const strlist_t *args)
          * executor intercepts the command before this builtin is reached.) */
         if (first < argc)
         {
-            fprintf(stderr, "command: %s: cannot be run from here\n",
+            fprintf(builtin_stderr(frame), "command: %s: cannot be run from here\n",
                     string_cstr(strlist_at(args, first)));
             return 1;
         }
@@ -2095,8 +2095,8 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
                 forget = true;
             else
             {
-                fprintf(stderr, "hash: -%c: invalid option\n", *p);
-                fprintf(stderr, "hash: usage: hash [-r] [utility...]\n");
+                fprintf(builtin_stderr(frame), "hash: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "hash: usage: hash [-r] [utility...]\n");
                 return 2;
             }
         }
@@ -2138,7 +2138,7 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
             string_destroy(&detail);
         if (kind == CMD_KIND_NONE)
         {
-            fprintf(stderr, "hash: %s: not found\n", name);
+            fprintf(builtin_stderr(frame), "hash: %s: not found\n", name);
             status = 1;
         }
         else if (kind == CMD_KIND_FILE)
@@ -2239,8 +2239,8 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
                         found = &ulimit_resources[r];
                 if (!found)
                 {
-                    fprintf(stderr, "ulimit: -%c: invalid option\n", *p);
-                    fprintf(stderr, "ulimit: usage: ulimit [-H|-S] [-a|-c|-d|-f|-n|-s|-t|-v] "
+                    fprintf(builtin_stderr(frame), "ulimit: -%c: invalid option\n", *p);
+                    fprintf(builtin_stderr(frame), "ulimit: usage: ulimit [-H|-S] [-a|-c|-d|-f|-n|-s|-t|-v] "
                                     "[newlimit]\n");
                     return 2;
                 }
@@ -2250,7 +2250,7 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
     }
     if (first + 1 < argc || (all && first < argc))
     {
-        fprintf(stderr, "ulimit: too many arguments\n");
+        fprintf(builtin_stderr(frame), "ulimit: too many arguments\n");
         return 2;
     }
 
@@ -2272,7 +2272,7 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
         res = &ulimit_resources[2]; /* -f */
     if (getrlimit(res->resource, &rl) != 0)
     {
-        fprintf(stderr, "ulimit: %s\n", strerror(errno));
+        fprintf(builtin_stderr(frame), "ulimit: %s\n", strerror(errno));
         return 1;
     }
 
@@ -2293,7 +2293,7 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
         unsigned long long n = strtoull(value, &end, 10);
         if (*value == '\0' || *end != '\0' || errno != 0 || *value == '-')
         {
-            fprintf(stderr, "ulimit: %s: invalid number\n", value);
+            fprintf(builtin_stderr(frame), "ulimit: %s: invalid number\n", value);
             return 2;
         }
         limit = (rlim_t)n * res->unit;
@@ -2305,7 +2305,7 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
         rl.rlim_cur = limit;
     if (setrlimit(res->resource, &rl) != 0)
     {
-        fprintf(stderr, "ulimit: %s\n", strerror(errno));
+        fprintf(builtin_stderr(frame), "ulimit: %s\n", strerror(errno));
         return 1;
     }
     return 0;
@@ -2372,7 +2372,7 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
     if (times(&time_buf) == (clock_t)-1)
     {
         /* Error, but POSIX says times always returns 0 */
-        fprintf(stderr, "times: failed to get process times\n");
+        fprintf(builtin_stderr(frame), "times: failed to get process times\n");
         return 0;
     }
 
@@ -2846,7 +2846,7 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
                     /* It is unspecified in the standard if LINENO can be unset.
                      * We'll allow it to be unset here, but, it will just come back when
                      * we parse another AST node. */
-                    fprintf(stderr, "unset: variable 'LINENO' cannot be permanently unset\n");
+                    fprintf(builtin_stderr(frame), "unset: variable 'LINENO' cannot be permanently unset\n");
                 }
             }
         }
@@ -2940,8 +2940,8 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
                 print_all = true;
                 break;
             default:
-                fprintf(stderr, "alias: -%c: invalid option\n", *p);
-                fprintf(stderr, "alias: usage: alias [-p] [name[=value] ...]\n");
+                fprintf(builtin_stderr(frame), "alias: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "alias: usage: alias [-p] [name[=value] ...]\n");
                 return 2;
             }
         }
@@ -2979,7 +2979,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
             /* Validate alias name */
             if (!frame_alias_name_is_valid(string_cstr(name)))
             {
-                fprintf(stderr, "alias: '%s': invalid alias name\n", string_cstr(name));
+                fprintf(builtin_stderr(frame), "alias: '%s': invalid alias name\n", string_cstr(name));
                 string_destroy(&name);
                 string_destroy(&value);
                 exit_status = 1;
@@ -2989,7 +2989,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
             /* Set the alias */
             if (!frame_set_alias(frame, name, value))
             {
-                fprintf(stderr, "alias: failed to set alias '%s'\n", string_cstr(name));
+                fprintf(builtin_stderr(frame), "alias: failed to set alias '%s'\n", string_cstr(name));
                 exit_status = 1;
             }
 
@@ -2999,7 +2999,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
         else if (eq_pos == 0)
         {
             /* '=' at start - invalid */
-            fprintf(stderr, "alias: '=': invalid alias name\n");
+            fprintf(builtin_stderr(frame), "alias: '=': invalid alias name\n");
             exit_status = 1;
         }
         else
@@ -3007,7 +3007,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
             /* No '=' - print the alias if it exists */
             if (!frame_alias_name_is_valid(arg_str))
             {
-                fprintf(stderr, "alias: '%s': invalid alias name\n", arg_str);
+                fprintf(builtin_stderr(frame), "alias: '%s': invalid alias name\n", arg_str);
                 exit_status = 1;
                 continue;
             }
@@ -3019,7 +3019,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
             }
             else
             {
-                fprintf(stderr, "alias: %s: not found\n", arg_str);
+                fprintf(builtin_stderr(frame), "alias: %s: not found\n", arg_str);
                 exit_status = 1;
             }
         }
@@ -3082,8 +3082,8 @@ int builtin_unalias(miga_frame_t *frame, const strlist_t *args)
                 remove_all = true;
                 break;
             default:
-                fprintf(stderr, "unalias: -%c: invalid option\n", *p);
-                fprintf(stderr, "unalias: usage: unalias [-a] name...\n");
+                fprintf(builtin_stderr(frame), "unalias: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "unalias: usage: unalias [-a] name...\n");
                 return 2;
             }
         }
@@ -3101,7 +3101,7 @@ int builtin_unalias(miga_frame_t *frame, const strlist_t *args)
     /* Need at least one alias name */
     if (first_operand >= argc)
     {
-        fprintf(stderr, "unalias: usage: unalias [-a] name...\n");
+        fprintf(builtin_stderr(frame), "unalias: usage: unalias [-a] name...\n");
         return 2;
     }
 
@@ -3114,7 +3114,7 @@ int builtin_unalias(miga_frame_t *frame, const strlist_t *args)
 
         if (!frame_remove_alias(frame, name))
         {
-            fprintf(stderr, "unalias: %s: not found\n", string_cstr(name));
+            fprintf(builtin_stderr(frame), "unalias: %s: not found\n", string_cstr(name));
             exit_status = 1;
         }
     }
@@ -3213,7 +3213,7 @@ int builtin_getopts(miga_frame_t *frame, const strlist_t *args)
                 frame_set_variable_cstr(frame, "OPTARG", optbuf);
             else
             {
-                fprintf(stderr, "getopts: illegal option -- %c\n", c);
+                fprintf(builtin_stderr(frame), "getopts: illegal option -- %c\n", c);
                 frame_unset_variable_cstr(frame, "OPTARG");
             }
             frame_set_variable_cstr(frame, string_cstr(name), "?");
@@ -3244,7 +3244,7 @@ int builtin_getopts(miga_frame_t *frame, const strlist_t *args)
                 }
                 else
                 {
-                    fprintf(stderr, "getopts: option requires an argument -- %c\n", c);
+                    fprintf(builtin_stderr(frame), "getopts: option requires an argument -- %c\n", c);
                     frame_unset_variable_cstr(frame, "OPTARG");
                     frame_set_variable_cstr(frame, string_cstr(name), "?");
                 }
@@ -3373,7 +3373,7 @@ static int cd_do_chdir(miga_frame_t *frame,
     char *old_cwd = GETCWD(NULL, 0);
     if (!old_cwd)
     {
-        fprintf(stderr, "cd: cannot determine current directory: %s\n", strerror(errno));
+        fprintf(builtin_stderr(frame), "cd: cannot determine current directory: %s\n", strerror(errno));
         return 1;
     }
 
@@ -3384,16 +3384,16 @@ static int cd_do_chdir(miga_frame_t *frame,
         switch (saved_errno)
         {
         case ENOENT:
-            fprintf(stderr, "cd: %s: No such file or directory\n", string_cstr(chdir_target));
+            fprintf(builtin_stderr(frame), "cd: %s: No such file or directory\n", string_cstr(chdir_target));
             break;
         case EACCES:
-            fprintf(stderr, "cd: %s: Permission denied\n", string_cstr(chdir_target));
+            fprintf(builtin_stderr(frame), "cd: %s: Permission denied\n", string_cstr(chdir_target));
             break;
         case ENOTDIR:
-            fprintf(stderr, "cd: %s: Not a directory\n", string_cstr(chdir_target));
+            fprintf(builtin_stderr(frame), "cd: %s: Not a directory\n", string_cstr(chdir_target));
             break;
         default:
-            fprintf(stderr, "cd: %s: %s\n", string_cstr(chdir_target), strerror(saved_errno));
+            fprintf(builtin_stderr(frame), "cd: %s: %s\n", string_cstr(chdir_target), strerror(saved_errno));
             break;
         }
         return 1;
@@ -3411,7 +3411,7 @@ static int cd_do_chdir(miga_frame_t *frame,
         free(sys_cwd);
         if (!new_cwd)
         {
-            fprintf(stderr, "cd: warning: cannot determine new directory: %s\n", strerror(errno));
+            fprintf(builtin_stderr(frame), "cd: warning: cannot determine new directory: %s\n", strerror(errno));
             if (flag_e)
             {
                 free(old_cwd);
@@ -3480,7 +3480,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
             flag_e = true;
             break;
         case '?':
-            fprintf(stderr, "cd: -%c: invalid option\n", state.optopt);
+            fprintf(builtin_stderr(frame), "cd: -%c: invalid option\n", state.optopt);
             flag_err++;
             break;
         }
@@ -3492,19 +3492,19 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
 
     if (flag_err)
     {
-        fprintf(stderr, "usage: cd [-L|-P [-e]] [directory]\n");
+        fprintf(builtin_stderr(frame), "usage: cd [-L|-P [-e]] [directory]\n");
         return 2;
     }
 
 #if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
-    fprintf(stderr, "cd: directory change not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "cd: directory change not supported on this platform\n");
     return 1;
 #else
 
     int remaining = strlist_size(args) - state.optind;
     if (remaining > 1)
     {
-        fprintf(stderr, "cd: too many arguments\n");
+        fprintf(builtin_stderr(frame), "cd: too many arguments\n");
         return 1;
     }
 
@@ -3516,7 +3516,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
         curpath = resolve_home(frame);
         if (!curpath)
         {
-            fprintf(stderr, "cd: HOME not set\n");
+            fprintf(builtin_stderr(frame), "cd: HOME not set\n");
             return 1;
         }
     }
@@ -3526,7 +3526,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
 
         if (string_empty(arg))
         {
-            fprintf(stderr, "cd: empty directory argument\n");
+            fprintf(builtin_stderr(frame), "cd: empty directory argument\n");
             return 1;
         }
 
@@ -3534,14 +3534,14 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
         {
             if (!frame_has_variable_cstr(frame, "OLDPWD"))
             {
-                fprintf(stderr, "cd: OLDPWD not set\n");
+                fprintf(builtin_stderr(frame), "cd: OLDPWD not set\n");
                 return 1;
             }
             curpath = frame_get_variable_cstr(frame, "OLDPWD");
             if (string_empty(curpath))
             {
                 string_destroy(&curpath);
-                fprintf(stderr, "cd: OLDPWD is empty\n");
+                fprintf(builtin_stderr(frame), "cd: OLDPWD is empty\n");
                 return 1;
             }
             print_dir = true;
@@ -3642,7 +3642,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
 #endif
         if (!physical)
         {
-            fprintf(stderr, "cd: cannot resolve path '%s': %s\n", string_cstr(curpath),
+            fprintf(builtin_stderr(frame), "cd: cannot resolve path '%s': %s\n", string_cstr(curpath),
                     strerror(errno));
             string_destroy(&curpath);
             return 1;
@@ -3700,7 +3700,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
             flag_L = false;
             break;
         case '?':
-            fprintf(stderr, "pwd: -%c: invalid option\n", state.optopt);
+            fprintf(builtin_stderr(frame), "pwd: -%c: invalid option\n", state.optopt);
             flag_err++;
             break;
         }
@@ -3709,13 +3709,13 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 
     if (flag_err)
     {
-        fprintf(stderr, "usage: pwd [-L|-P]\n");
+        fprintf(builtin_stderr(frame), "usage: pwd [-L|-P]\n");
         return 2;
     }
 
     if (state.optind < strlist_size(args))
     {
-        fprintf(stderr, "pwd: too many arguments\n");
+        fprintf(builtin_stderr(frame), "pwd: too many arguments\n");
         return 1;
     }
 
@@ -3757,13 +3757,13 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 
 #if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
     // No getcwd available — if we get here, PWD was unset/empty or -P was requested
-    fprintf(stderr, "pwd: cannot determine current directory: platform not supported\n");
+    fprintf(builtin_stderr(frame), "pwd: cannot determine current directory: platform not supported\n");
     return 1;
 #else
     char *cwd = GETCWD(NULL, 0);
     if (!cwd)
     {
-        fprintf(stderr, "pwd: cannot determine current directory: %s\n", strerror(errno));
+        fprintf(builtin_stderr(frame), "pwd: cannot determine current directory: %s\n", strerror(errno));
         return 1;
     }
     fprintf(out, "%s\n", cwd);
@@ -3839,8 +3839,8 @@ int builtin_jobs(miga_frame_t *frame, const strlist_t *args)
                 format = EXEC_JOBS_FORMAT_PID_ONLY;
                 break;
             default:
-                fprintf(stderr, "jobs: -%c: invalid option\n", *p);
-                fprintf(stderr, "jobs: usage: jobs [-lp] [job_id ...]\n");
+                fprintf(builtin_stderr(frame), "jobs: -%c: invalid option\n", *p);
+                fprintf(builtin_stderr(frame), "jobs: usage: jobs [-lp] [job_id ...]\n");
                 return 2;
             }
         }
@@ -3858,14 +3858,14 @@ int builtin_jobs(miga_frame_t *frame, const strlist_t *args)
 
             if (job_id < 0)
             {
-                fprintf(stderr, "jobs: %s: no such job\n", string_cstr(arg_str));
+                fprintf(builtin_stderr(frame), "jobs: %s: no such job\n", string_cstr(arg_str));
                 exit_status = 1;
                 continue;
             }
 
             if (!exec_print_job_by_id(frame->executor, job_id, format, builtin_stdout(frame)))
             {
-                fprintf(stderr, "jobs: %s: no such job\n", string_cstr(arg_str));
+                fprintf(builtin_stderr(frame), "jobs: %s: no such job\n", string_cstr(arg_str));
                 exit_status = 1;
             }
             /* A finished job whose status was reported is forgotten (POSIX) */
@@ -4104,19 +4104,17 @@ static void kill_list_signals(FILE *out)
 /**
  * Convert exit status to signal name (for -l option with argument).
  */
-static void kill_list_signal_for_status(FILE *out, int status)
+/* kill -l exit_status: print the name of the signal a signal number or an
+ * exit status (128 + signal number) stands for. Returns false, printing
+ * nothing, when it stands for no signal. */
+static bool kill_list_signal_for_status(FILE *out, int status)
 {
-    /* If status > 128, it's 128 + signal_number */
     int signum = (status > 128) ? (status - 128) : status;
-    const char *name = kill_signal_number_to_name(signum);
-    if (name)
-    {
-        fprintf(out, "%s\n", name);
-    }
-    else
-    {
-        fprintf(out, "%d\n", signum);
-    }
+    const char *name = signum > 0 ? kill_signal_number_to_name(signum) : NULL;
+    if (!name)
+        return false;
+    fprintf(out, "%s\n", name);
+    return true;
 }
 
 /**
@@ -4129,7 +4127,7 @@ static int kill_send_signal(miga_frame_t *frame, int signum, intptr_t pid, const
     (void)frame;
     if (kill((pid_t)pid, signum) != 0)
     {
-        fprintf(stderr, "kill: (%ld) - %s\n", (long)pid, strerror(errno));
+        fprintf(builtin_stderr(frame), "kill: (%ld) - %s\n", (long)pid, strerror(errno));
         return 1;
     }
     return 0;
@@ -4163,7 +4161,7 @@ static int kill_send_signal(miga_frame_t *frame, int signum, intptr_t pid, const
                         }
                         else
                         {
-                            fprintf(stderr, "kill: (%ld) - failed to terminate process\n",
+                            fprintf(builtin_stderr(frame), "kill: (%ld) - failed to terminate process\n",
                                     (long)pid);
                             return 1;
                         }
@@ -4184,12 +4182,12 @@ static int kill_send_signal(miga_frame_t *frame, int signum, intptr_t pid, const
             }
         }
 
-        fprintf(stderr, "kill: (%ld) - No such process or access denied\n", (long)pid);
+        fprintf(builtin_stderr(frame), "kill: (%ld) - No such process or access denied\n", (long)pid);
         return 1;
     }
     else
     {
-        fprintf(stderr, "kill: signal %d not supported on this platform\n", signum);
+        fprintf(builtin_stderr(frame), "kill: signal %d not supported on this platform\n", signum);
         return 1;
     }
 #else
@@ -4197,7 +4195,7 @@ static int kill_send_signal(miga_frame_t *frame, int signum, intptr_t pid, const
     (void)signum;
     (void)pid;
     (void)target_str;
-    fprintf(stderr, "kill: not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "kill: not supported on this platform\n");
     return 1;
 #endif
 }
@@ -4210,14 +4208,14 @@ static int kill_send_to_job(miga_frame_t *frame, int signum, int job_id, const c
 {
     if (!frame || !frame->executor || !frame->executor->jobs)
     {
-        fprintf(stderr, "kill: %s: no such job\n", target_str);
+        fprintf(builtin_stderr(frame), "kill: %s: no such job\n", target_str);
         return 1;
     }
 
     job_t *job = job_store_find(frame->executor->jobs, job_id);
     if (!job)
     {
-        fprintf(stderr, "kill: %s: no such job\n", target_str);
+        fprintf(builtin_stderr(frame), "kill: %s: no such job\n", target_str);
         return 1;
     }
 
@@ -4233,7 +4231,7 @@ static int kill_send_to_job(miga_frame_t *frame, int signum, int job_id, const c
                 continue;
             if (kill(proc->pid, signum) != 0 && errno != ESRCH)
             {
-                fprintf(stderr, "kill: %s - %s\n", target_str, strerror(errno));
+                fprintf(builtin_stderr(frame), "kill: %s - %s\n", target_str, strerror(errno));
                 errors++;
             }
         }
@@ -4243,7 +4241,7 @@ static int kill_send_to_job(miga_frame_t *frame, int signum, int job_id, const c
     /* Send signal to the process group */
     if (kill(-job->pgid, signum) != 0)
     {
-        fprintf(stderr, "kill: %s - %s\n", target_str, strerror(errno));
+        fprintf(builtin_stderr(frame), "kill: %s - %s\n", target_str, strerror(errno));
         return 1;
     }
     return 0;
@@ -4258,7 +4256,7 @@ static int kill_send_to_job(miga_frame_t *frame, int signum, int job_id, const c
 #endif
     )
     {
-        fprintf(stderr, "kill: signal %d not supported on this platform\n", signum);
+        fprintf(builtin_stderr(frame), "kill: signal %d not supported on this platform\n", signum);
         return 1;
     }
 
@@ -4283,14 +4281,14 @@ static int kill_send_to_job(miga_frame_t *frame, int signum, int job_id, const c
                 }
                 else
                 {
-                    fprintf(stderr, "kill: %s (pid %ld) - failed to terminate process\n",
+                    fprintf(builtin_stderr(frame), "kill: %s (pid %ld) - failed to terminate process\n",
                             target_str, (long)pid);
                     errors++;
                 }
             }
             else
             {
-                fprintf(stderr, "kill: %s (pid %ld) - no handle available\n", target_str,
+                fprintf(builtin_stderr(frame), "kill: %s (pid %ld) - no handle available\n", target_str,
                         (long)pid);
                 errors++;
             }
@@ -4299,7 +4297,7 @@ static int kill_send_to_job(miga_frame_t *frame, int signum, int job_id, const c
 
     if (terminated == 0 && errors == 0)
     {
-        fprintf(stderr, "kill: %s: no active processes in job\n", target_str);
+        fprintf(builtin_stderr(frame), "kill: %s: no active processes in job\n", target_str);
         return 1;
     }
 
@@ -4331,8 +4329,8 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
 
     if (argc < 2)
     {
-        fprintf(stderr, "kill: usage: kill [-s sigspec | -sigspec] pid | jobspec ...\n");
-        fprintf(stderr, "       kill -l [sigspec]\n");
+        fprintf(builtin_stderr(frame), "kill: usage: kill [-s sigspec | -sigspec] pid | jobspec ...\n");
+        fprintf(builtin_stderr(frame), "       kill -l [sigspec]\n");
         return 2;
     }
 
@@ -4359,14 +4357,14 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
         {
             if (i + 1 >= argc)
             {
-                fprintf(stderr, "kill: -s requires an argument\n");
+                fprintf(builtin_stderr(frame), "kill: -s requires an argument\n");
                 return 2;
             }
             const char *signame = string_cstr(strlist_at(args, i + 1));
             signal_num = kill_signal_name_to_number(signame);
             if (signal_num < 0)
             {
-                fprintf(stderr, "kill: %s: invalid signal specification\n", signame);
+                fprintf(builtin_stderr(frame), "kill: %s: invalid signal specification\n", signame);
                 return 2;
             }
             i++; /* Skip the signal name */
@@ -4427,14 +4425,19 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
                     }
                     else
                     {
-                        fprintf(stderr, "kill: %s: invalid signal specification\n",
+                        fprintf(builtin_stderr(frame), "kill: %s: invalid signal specification\n",
                                 string_cstr(arg_str));
                         exit_status = 1;
                     }
                 }
                 else
                 {
-                    kill_list_signal_for_status(out, (int)val);
+                    if (val < 0 || val > INT_MAX || !kill_list_signal_for_status(out, (int)val))
+                    {
+                        fprintf(builtin_stderr(frame), "kill: %s: invalid signal specification\n",
+                                string_cstr(arg_str));
+                        exit_status = 1;
+                    }
                 }
             }
         }
@@ -4449,7 +4452,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
     /* Need at least one pid/jobspec */
     if (first_operand >= argc)
     {
-        fprintf(stderr, "kill: usage: kill [-s sigspec | -sigspec] pid | jobspec ...\n");
+        fprintf(builtin_stderr(frame), "kill: usage: kill [-s sigspec | -sigspec] pid | jobspec ...\n");
         return 2;
     }
 
@@ -4465,7 +4468,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
             int job_id = exec_parse_job_id(frame->executor, arg_str);
             if (job_id < 0)
             {
-                fprintf(stderr, "kill: %s: no such job\n", target);
+                fprintf(builtin_stderr(frame), "kill: %s: no such job\n", target);
                 exit_status = 1;
                 continue;
             }
@@ -4478,7 +4481,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
             long pid = string_atol_at(arg_str, 0, &endpos);
             if (endpos != string_length(arg_str))
             {
-                fprintf(stderr, "kill: %s: arguments must be process or job IDs\n", target);
+                fprintf(builtin_stderr(frame), "kill: %s: arguments must be process or job IDs\n", target);
                 exit_status = 1;
                 continue;
             }
@@ -4605,14 +4608,14 @@ static int wait_for_job(miga_frame_t *frame, int job_id, const char *target_str)
 {
     if (!frame || !frame->executor || !frame->executor->jobs)
     {
-        fprintf(stderr, "wait: %s: no such job\n", target_str);
+        fprintf(builtin_stderr(frame), "wait: %s: no such job\n", target_str);
         return 127;
     }
 
     job_t *job = job_store_find(frame->executor->jobs, job_id);
     if (!job)
     {
-        fprintf(stderr, "wait: %s: no such job\n", target_str);
+        fprintf(builtin_stderr(frame), "wait: %s: no such job\n", target_str);
         return 127;
     }
 
@@ -4707,7 +4710,7 @@ static int wait_for_job(miga_frame_t *frame, int job_id, const char *target_str)
 
 #else
     (void)target_str;
-    fprintf(stderr, "wait: not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "wait: not supported on this platform\n");
     return 127;
 #endif
 }
@@ -4751,11 +4754,11 @@ static int wait_for_pid(miga_frame_t *frame, intptr_t pid, const char *target_st
     {
         if (errno == ECHILD)
         {
-            fprintf(stderr, "wait: pid %ld is not a child of this shell\n", (long)pid);
+            fprintf(builtin_stderr(frame), "wait: pid %ld is not a child of this shell\n", (long)pid);
         }
         else
         {
-            fprintf(stderr, "wait: %s: %s\n", target_str, strerror(errno));
+            fprintf(builtin_stderr(frame), "wait: %s: %s\n", target_str, strerror(errno));
         }
         return 127;
     }
@@ -4803,14 +4806,14 @@ static int wait_for_pid(miga_frame_t *frame, intptr_t pid, const char *target_st
         }
     }
 
-    fprintf(stderr, "wait: pid %ld is not a child of this shell\n", (long)pid);
+    fprintf(builtin_stderr(frame), "wait: pid %ld is not a child of this shell\n", (long)pid);
     return 127;
 
 #else
     (void)frame;
     (void)pid;
     (void)target_str;
-    fprintf(stderr, "wait: not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "wait: not supported on this platform\n");
     return 127;
 #endif
 }
@@ -4944,7 +4947,7 @@ static int builtin_wait_impl(miga_frame_t *frame, const strlist_t *args)
             strtol(arg, &endptr, 10);
             if (*endptr != '\0')
             {
-                fprintf(stderr, "wait: %s: invalid option\n", arg);
+                fprintf(builtin_stderr(frame), "wait: %s: invalid option\n", arg);
                 return 2;
             }
         }
@@ -4965,7 +4968,7 @@ static int builtin_wait_impl(miga_frame_t *frame, const strlist_t *args)
             int job_id = exec_parse_job_id(frame->executor, arg_str);
             if (job_id < 0)
             {
-                fprintf(stderr, "wait: %s: no such job\n", target);
+                fprintf(builtin_stderr(frame), "wait: %s: no such job\n", target);
                 exit_status = 127;
                 continue;
             }
@@ -4979,10 +4982,12 @@ static int builtin_wait_impl(miga_frame_t *frame, const strlist_t *args)
             /* Parse as PID */
             int endpos = 0;
             long pid = string_atol_at(arg_str, 0, &endpos);
-            if (endpos != string_length(arg_str))
+            if (endpos != string_length(arg_str) || endpos == 0 || pid <= 0)
             {
-                fprintf(stderr, "wait: %s: not a valid pid or job specification\n", target);
-                exit_status = 127;
+                /* An error, not an unknown process: 127 is reserved for an
+                 * operand that names no process known to the shell */
+                fprintf(builtin_stderr(frame), "wait: %s: not a valid pid or job specification\n", target);
+                exit_status = 2;
                 continue;
             }
             int result = wait_for_pid(frame, (intptr_t)pid, target);
@@ -5019,14 +5024,14 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
 
     if (!frame->executor || !frame->executor->jobs || frame->executor->job_control_disabled)
     {
-        fprintf(stderr, "fg: no job control\n");
+        fprintf(builtin_stderr(frame), "fg: no job control\n");
         return 1;
     }
 
     /* Check if there are any jobs */
     if (!exec_has_jobs(frame->executor))
     {
-        fprintf(stderr, "fg: no current job\n");
+        fprintf(builtin_stderr(frame), "fg: no current job\n");
         return 1;
     }
 
@@ -5036,7 +5041,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
     /* Parse optional job_id argument */
     if (argc > 2)
     {
-        fprintf(stderr, "fg: too many arguments\n");
+        fprintf(builtin_stderr(frame), "fg: too many arguments\n");
         return 2;
     }
 
@@ -5046,7 +5051,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
         job_id = exec_parse_job_id(frame->executor, arg_str);
         if (job_id < 0)
         {
-            fprintf(stderr, "fg: %s: no such job\n", string_cstr(arg_str));
+            fprintf(builtin_stderr(frame), "fg: %s: no such job\n", string_cstr(arg_str));
             return 1;
         }
     }
@@ -5056,7 +5061,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
         job_t *current = job_store_get_current(frame->executor->jobs);
         if (!current)
         {
-            fprintf(stderr, "fg: no current job\n");
+            fprintf(builtin_stderr(frame), "fg: no current job\n");
             return 1;
         }
         job_id = current->job_id;
@@ -5065,7 +5070,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
     job_t *job = job_store_find(frame->executor->jobs, job_id);
     if (!job)
     {
-        fprintf(stderr, "fg: job %d not found\n", job_id);
+        fprintf(builtin_stderr(frame), "fg: job %d not found\n", job_id);
         return 1;
     }
 
@@ -5087,7 +5092,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
     {
         if (kill(-job->pgid, SIGCONT) < 0)
         {
-            fprintf(stderr, "fg: failed to continue job: %s\n", strerror(errno));
+            fprintf(builtin_stderr(frame), "fg: failed to continue job: %s\n", strerror(errno));
             return 1;
         }
         job_store_set_state(frame->executor->jobs, job_id, JOB_RUNNING);
@@ -5120,7 +5125,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
                 job_store_set_process_state(frame->executor->jobs, result, JOB_STOPPED,
                                             WSTOPSIG(status));
                 /* Job was stopped, print notification */
-                fprintf(stderr, "\n[%d]+  Stopped                 %s\n", job_id,
+                fprintf(builtin_stderr(frame), "\n[%d]+  Stopped                 %s\n", job_id,
                         job->command_line ? string_cstr(job->command_line) : "");
                 exit_status = 128 + WSTOPSIG(status);
                 break;
@@ -5148,7 +5153,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
 
     if (job->state == JOB_STOPPED)
     {
-        fprintf(stderr, "fg: resuming stopped jobs not supported on this platform\n");
+        fprintf(builtin_stderr(frame), "fg: resuming stopped jobs not supported on this platform\n");
         return 1;
     }
 
@@ -5182,7 +5187,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
     return last_exit_status;
 
 #else
-    fprintf(stderr, "fg: job control not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "fg: job control not supported on this platform\n");
     return 1;
 #endif
 }
@@ -5212,14 +5217,14 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
 
     if (!frame->executor || !frame->executor->jobs || frame->executor->job_control_disabled)
     {
-        fprintf(stderr, "bg: no job control\n");
+        fprintf(builtin_stderr(frame), "bg: no job control\n");
         return 1;
     }
 
     /* Check if there are any jobs */
     if (!exec_has_jobs(frame->executor))
     {
-        fprintf(stderr, "bg: no current job\n");
+        fprintf(builtin_stderr(frame), "bg: no current job\n");
         return 1;
     }
 
@@ -5232,13 +5237,13 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
         job_t *current = job_store_get_current(frame->executor->jobs);
         if (!current)
         {
-            fprintf(stderr, "bg: no current job\n");
+            fprintf(builtin_stderr(frame), "bg: no current job\n");
             return 1;
         }
 
         if (current->state != JOB_STOPPED)
         {
-            fprintf(stderr, "bg: job %d is not stopped\n", current->job_id);
+            fprintf(builtin_stderr(frame), "bg: job %d is not stopped\n", current->job_id);
             return 1;
         }
 
@@ -5246,7 +5251,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
         /* Send SIGCONT to resume the job */
         if (kill(-current->pgid, SIGCONT) < 0)
         {
-            fprintf(stderr, "bg: failed to continue job: %s\n", strerror(errno));
+            fprintf(builtin_stderr(frame), "bg: failed to continue job: %s\n", strerror(errno));
             return 1;
         }
         job_store_set_state(frame->executor->jobs, current->job_id, JOB_RUNNING);
@@ -5255,10 +5260,10 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
         fprintf(out, "[%d]+ %s &\n", current->job_id,
                current->command_line ? string_cstr(current->command_line) : "");
 #elifdef MIGA_UCRT_API
-        fprintf(stderr, "bg: resuming stopped jobs not supported on this platform\n");
+        fprintf(builtin_stderr(frame), "bg: resuming stopped jobs not supported on this platform\n");
         return 1;
 #else
-        fprintf(stderr, "bg: job control not supported on this platform\n");
+        fprintf(builtin_stderr(frame), "bg: job control not supported on this platform\n");
         return 1;
 #endif
     }
@@ -5272,7 +5277,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
 
             if (job_id < 0)
             {
-                fprintf(stderr, "bg: %s: no such job\n", string_cstr(arg_str));
+                fprintf(builtin_stderr(frame), "bg: %s: no such job\n", string_cstr(arg_str));
                 exit_status = 1;
                 continue;
             }
@@ -5280,14 +5285,14 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
             job_t *job = job_store_find(frame->executor->jobs, job_id);
             if (!job)
             {
-                fprintf(stderr, "bg: %s: no such job\n", string_cstr(arg_str));
+                fprintf(builtin_stderr(frame), "bg: %s: no such job\n", string_cstr(arg_str));
                 exit_status = 1;
                 continue;
             }
 
             if (job->state != JOB_STOPPED)
             {
-                fprintf(stderr, "bg: job %d is not stopped\n", job_id);
+                fprintf(builtin_stderr(frame), "bg: job %d is not stopped\n", job_id);
                 exit_status = 1;
                 continue;
             }
@@ -5296,7 +5301,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
             /* Send SIGCONT to resume the job */
             if (kill(-job->pgid, SIGCONT) < 0)
             {
-                fprintf(stderr, "bg: %s: failed to continue job: %s\n", string_cstr(arg_str),
+                fprintf(builtin_stderr(frame), "bg: %s: failed to continue job: %s\n", string_cstr(arg_str),
                         strerror(errno));
                 exit_status = 1;
                 continue;
@@ -5308,10 +5313,10 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
                    (job == job_store_get_current(frame->executor->jobs)) ? '+' : '-',
                    job->command_line ? string_cstr(job->command_line) : "");
 #elifdef MIGA_UCRT_API
-            fprintf(stderr, "bg: resuming stopped jobs not supported on this platform\n");
+            fprintf(builtin_stderr(frame), "bg: resuming stopped jobs not supported on this platform\n");
             exit_status = 1;
 #else
-            fprintf(stderr, "bg: job control not supported on this platform\n");
+            fprintf(builtin_stderr(frame), "bg: job control not supported on this platform\n");
             exit_status = 1;
 #endif
         }
@@ -5477,7 +5482,7 @@ static int ls_compare_entries(const void *a, const void *b)
 /**
  * List a single directory's contents
  */
-static int ls_list_directory(FILE *out, const string_t *dir_path, int flag_a, int flag_A, int flag_l,
+static int ls_list_directory(miga_frame_t *frame, FILE *out, const string_t *dir_path, int flag_a, int flag_A, int flag_l,
                              int flag_1, int flag_F, int flag_h)
 {
     struct _finddata_t find_data; // _finddata64i32_t
@@ -5503,16 +5508,16 @@ static int ls_list_directory(FILE *out, const string_t *dir_path, int flag_a, in
     {
         if (errno == ENOENT)
         {
-            fprintf(stderr, "ls: cannot access '%s': No such file or directory\n",
+            fprintf(builtin_stderr(frame), "ls: cannot access '%s': No such file or directory\n",
                     string_cstr(dir_path));
         }
         else if (errno == EACCES)
         {
-            fprintf(stderr, "ls: cannot open '%s': Permission denied\n", string_cstr(dir_path));
+            fprintf(builtin_stderr(frame), "ls: cannot open '%s': Permission denied\n", string_cstr(dir_path));
         }
         else
         {
-            fprintf(stderr, "ls: cannot access '%s': %s\n", string_cstr(dir_path), strerror(errno));
+            fprintf(builtin_stderr(frame), "ls: cannot access '%s': %s\n", string_cstr(dir_path), strerror(errno));
         }
         return 1;
     }
@@ -5710,7 +5715,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
             flag_h = 1;
             break;
         case '?':
-            fprintf(stderr, "ls: unrecognized option: '-%c'\n", state.optopt);
+            fprintf(builtin_stderr(frame), "ls: unrecognized option: '-%c'\n", state.optopt);
             flag_err++;
             break;
         }
@@ -5719,7 +5724,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 
     if (flag_err)
     {
-        fprintf(stderr, "usage: ls [-aAlFh1] [directory...]\n");
+        fprintf(builtin_stderr(frame), "usage: ls [-aAlFh1] [directory...]\n");
         return 2;
     }
 
@@ -5765,7 +5770,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
             fprintf(out, "%s:\n", string_cstr(dir_path));
         }
 
-        int result = ls_list_directory(out, dir_path, flag_a, flag_A, flag_l, flag_1, flag_F, flag_h);
+        int result = ls_list_directory(frame, out, dir_path, flag_a, flag_A, flag_l, flag_1, flag_F, flag_h);
         if (result != 0)
         {
             err_count++;
@@ -5784,7 +5789,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 {
     (void)frame;
     (void)args;
-    fprintf(stderr, "ls: not supported on this platform\n");
+    fprintf(builtin_stderr(frame), "ls: not supported on this platform\n");
     return -2;
 }
 #endif
@@ -6317,7 +6322,7 @@ static int printf_run(miga_frame_t *frame, printf_sink_t *out, const strlist_t *
                             format_used = 1;
                             if (!printf_int_arg(na, &n))
                             {
-                                fprintf(stderr, "%s: %s: invalid number\n", name, na);
+                                fprintf(builtin_stderr(frame), "%s: %s: invalid number\n", name, na);
                                 exit_status = 1;
                             }
                         }
@@ -6388,7 +6393,7 @@ static int printf_run(miga_frame_t *frame, printf_sink_t *out, const strlist_t *
                 }
                 if (bad_operand)
                 {
-                    fprintf(stderr, "%s: %s: invalid number\n", name, arg);
+                    fprintf(builtin_stderr(frame), "%s: %s: invalid number\n", name, arg);
                     exit_status = 1;
                 }
             }
@@ -7201,7 +7206,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
             opnd = 2;
         else if (a1[0] == '-' && a1[1] != '\0')
         {
-            fprintf(stderr, "dirname: %s: invalid option\n", a1);
+            fprintf(builtin_stderr(frame), "dirname: %s: invalid option\n", a1);
             return 2;
         }
     }
@@ -7209,7 +7214,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     /* Usage check */
     if (argc - opnd != 1)
     {
-        fprintf(stderr, "dirname: usage: dirname string\n");
+        fprintf(builtin_stderr(frame), "dirname: usage: dirname string\n");
         return 2;
     }
 
@@ -7253,16 +7258,16 @@ static int miga_assign_var(miga_frame_t *frame, const char *utility, const strin
     case MIGA_VAR_STATUS_OK:
         return 0;
     case MIGA_VAR_STATUS_READ_ONLY:
-        fprintf(stderr, "%s: %s: is read only\n", utility, string_cstr(name));
+        fprintf(builtin_stderr(frame), "%s: %s: is read only\n", utility, string_cstr(name));
         return 1;
     case MIGA_VAR_STATUS_VALUE_TOO_LONG:
-        fprintf(stderr, "%s: %s: value too long\n", utility, string_cstr(name));
+        fprintf(builtin_stderr(frame), "%s: %s: value too long\n", utility, string_cstr(name));
         return 1;
     case MIGA_VAR_STATUS_NOT_FOUND:
     case MIGA_VAR_STATUS_EMPTY_NAME:
     case MIGA_VAR_STATUS_INVALID_NAME:
     default:
-        fprintf(stderr, "%s: %s: not a valid identifier\n", utility, string_cstr(name));
+        fprintf(builtin_stderr(frame), "%s: %s: not a valid identifier\n", utility, string_cstr(name));
         return 2;
     }
 }
@@ -7277,7 +7282,7 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
     /* Usage check */
     if (argc != 3)
     {
-        fprintf(stderr, "miga_dirnamevar: usage: miga_dirnamevar varname string\n");
+        fprintf(builtin_stderr(frame), "miga_dirnamevar: usage: miga_dirnamevar varname string\n");
         return 2;
     }
 
@@ -7288,7 +7293,7 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
     /* Validate variable name is not empty */
     if (!varname_arg || string_empty(varname_arg))
     {
-        fprintf(stderr, "miga_dirnamevar: variable name cannot be empty\n");
+        fprintf(builtin_stderr(frame), "miga_dirnamevar: variable name cannot be empty\n");
         return 2;
     }
 
@@ -7332,7 +7337,7 @@ int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
     /* Need at least variable name and format string */
     if (argc < 3)
     {
-        fprintf(stderr, "miga_printfvar: usage: miga_printfvar varname format [arguments...]\n");
+        fprintf(builtin_stderr(frame), "miga_printfvar: usage: miga_printfvar varname format [arguments...]\n");
         return 2;
     }
 
@@ -7341,7 +7346,7 @@ int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
     /* Validate variable name is not empty */
     if (!varname_arg || string_empty(varname_arg))
     {
-        fprintf(stderr, "miga_printfvar: variable name cannot be empty\n");
+        fprintf(builtin_stderr(frame), "miga_printfvar: variable name cannot be empty\n");
         return 2;
     }
 
@@ -7375,7 +7380,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
     int argc = strlist_size(args);
     if (argc != 2)
     {
-        fprintf(stderr, "miga_cat: usage: miga_cat filename\n");
+        fprintf(builtin_stderr(frame), "miga_cat: usage: miga_cat filename\n");
         return 2;
     }
 
@@ -7384,7 +7389,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
     FILE *fp = fopen(filename, "r");
     if (!fp)
     {
-        fprintf(stderr, "miga_cat: cannot open '%s': %s\n", filename, strerror(errno));
+        fprintf(builtin_stderr(frame), "miga_cat: cannot open '%s': %s\n", filename, strerror(errno));
         return 1;
     }
 
@@ -7400,7 +7405,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
     }
     if (ferror(fp))
     {
-        fprintf(stderr, "miga_cat: %s: read error: %s\n", filename,
+        fprintf(builtin_stderr(frame), "miga_cat: %s: read error: %s\n", filename,
                 strerror(errno ? errno : EIO));
         status = 1;
     }
