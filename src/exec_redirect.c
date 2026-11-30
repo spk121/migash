@@ -286,6 +286,12 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
     if (count == 0)
         return MIGA_EXEC_STATUS_OK;
 
+    /* Output still buffered in stdio was written before the redirection and
+     * belongs to the current destinations: flush it before the descriptors
+     * change (an embedding program may have printed without flushing). */
+    fflush(stdout);
+    fflush(stderr);
+
     // Step 1: Collect unique FDs that will be redirected (to save only once).
     // We still do a pre-pass so that all backups are created before any
     // redirection is applied. This avoids a subtle ordering hazard: if the

@@ -4,6 +4,8 @@
  * This test is a host program: it includes only the public header and links
  * against the library, as an embedding program would.
  */
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "ctest.h"
@@ -139,6 +141,34 @@ CTEST(test_unregister_regular)
     exec_destroy(&ex);
 }
 
+/* Output the host printed but did not flush before a command with a
+ * redirection is not written into the redirected file. */
+CTEST(test_unflushed_host_output)
+{
+    char out[64];
+    snprintf(out, sizeof out, "embed_flush_%d.txt", (int)rand());
+    miga_exec_t *ex = exec_create();
+    exec_setup_noninteractive(ex);
+
+    fputs("# host output before the command", stdout); /* no newline: stays buffered */
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "true >%s", out);
+    exec_execute_command_string(ex, cmd);
+    fputs("\n", stdout);
+
+    long size = -1;
+    FILE *fp = fopen(out, "r");
+    if (fp)
+    {
+        fseek(fp, 0, SEEK_END);
+        size = ftell(fp);
+        fclose(fp);
+    }
+    CTEST_ASSERT_EQ(ctest, size, 0L, "the redirected file is empty");
+    remove(out);
+    exec_destroy(&ex);
+}
+
 int main(void)
 {
     miga_arena_init();
@@ -149,6 +179,7 @@ int main(void)
         CTEST_ENTRY(test_new_builtin),
         CTEST_ENTRY(test_special_builtins_protected),
         CTEST_ENTRY(test_unregister_regular),
+        CTEST_ENTRY(test_unflushed_host_output),
         NULL,
     };
     int result = ctest_run_suite(suite);
