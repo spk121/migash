@@ -130,4 +130,12 @@ lexer_t *lexer_create_with_input_cstr(const char *input);
  */
 lex_status_t lex_cstr_to_tokens(const char *input, token_list_t *out_tokens);
 
+/**
+ * The delimiter of the here-document whose body the lexer is reading, or NULL
+ * when it is not reading one. *needs_newline is set when the body read so far
+ * does not end a line (a last line without a newline, or one continued by
+ * backslash-newline), so a newline must come before a delimiter line.
+ */
+const string_t *lexer_pending_heredoc_delimiter(const lexer_t *lx, bool *needs_newline);
+
 #endif /* LEXER_H */

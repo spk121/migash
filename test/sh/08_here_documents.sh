@@ -228,4 +228,18 @@ EOF
 )
 assert_eq 'x\' "$result" "an escaped backslash at the end of a line does not join it"
 
+# A here-document that reaches the end of the input without its delimiter
+# ends there, and its command runs (as in dash and bash, which also warns)
+HD_EOF="${TMPDIR:-/tmp}/hd_eof_$$.sh"
+printf '%s\n' 'cat <<EOF; echo after' 'body' > "$HD_EOF"
+result=$($SH "$HD_EOF" 2>/dev/null; echo "st=$?")
+assert_eq "body
+after
+st=0" "$result" "a here-document ended by end of file (script)"
+result=$($SH -c 'cat <<EOF
+c body' 2>/dev/null; echo "st=$?")
+case $result in "c body"*"st=0") r=ok ;; *) r="$result" ;; esac
+assert_eq "ok" "$r" "a here-document ended by end of file (-c)"
+rm -f "$HD_EOF"
+
 finish_tests
