@@ -6,7 +6,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Conformance
 
-- **`--help`.** `migash --help` is an unrecognized option; `--version` works.
 - **Contract checks on user input.** Some `Expects_*` contract macros can
   still be reached from script input, which aborts the shell where a
   diagnosed error is wanted. No current reproduction is known; anything found

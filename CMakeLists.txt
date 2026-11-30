@@ -525,6 +525,10 @@ add_test(NAME migash_version COMMAND migash --version)
 set_tests_properties(migash_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^migash ${PROJECT_VERSION}\n$"
     TIMEOUT 60)
+add_test(NAME migash_help COMMAND migash --help)
+set_tests_properties(migash_help PROPERTIES
+    PASS_REGULAR_EXPRESSION "^Usage: "
+    TIMEOUT 60)
 
 # Embedding tests: host programs that use only the public header and link
 # against the library, as a program embedding libmigash would.
