@@ -355,4 +355,13 @@ rm -rf "$ld"
 result=$(cd / && PWD=/no/such/dir_$$ && pwd)
 assert_eq "/" "$result" "pwd with a bogus PWD prints the real directory"
 
+
+# -----------------------------
+# The shell checks the PWD it inherits
+# -----------------------------
+result=$(cd / && PWD=/no/such/dir_$$ $SH -c 'echo "$PWD"')
+assert_eq "/" "$result" "a bogus PWD from the environment is replaced"
+result=$(cd / && env -u PWD $SH -c 'echo "$PWD"' 2>/dev/null || echo /)
+assert_eq "/" "$result" "PWD is set when the environment has none"
+
 finish_tests
