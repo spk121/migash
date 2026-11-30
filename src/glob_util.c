@@ -8,7 +8,7 @@
 
 #ifdef MIGA_POSIX_API
 #include <fnmatch.h>
-#include <wordexp.h>
+#include <glob.h>
 #endif
 
 #ifdef MIGA_UCRT_API
@@ -384,14 +384,17 @@ strlist_t *glob_util_expand_path(const string_t *pattern)
     if (!pattern)
         return NULL;
 
+    /* glob() does pattern matching only: unlike wordexp(), it does not
+     * split the pattern at blanks or expand $ and ~ in it again. Its results
+     * are sorted, as POSIX requires. */
     const char *pattern_str = string_cstr(pattern);
-    wordexp_t we;
-    int ret = wordexp(pattern_str, &we, WRDE_NOCMD | WRDE_UNDEF);
+    glob_t gl;
+    int ret = glob(pattern_str, 0, NULL, &gl);
 
-    if (ret != 0 || we.we_wordc == 0)
+    if (ret != 0 || gl.gl_pathc == 0)
     {
-        if (ret != 0)
-            wordfree(&we);
+        if (ret == 0 || ret == GLOB_NOMATCH)
+            globfree(&gl);
         return NULL;
     }
 
@@ -410,9 +413,9 @@ strlist_t *glob_util_expand_path(const string_t *pattern)
 
     strlist_t *result = strlist_create();
 
-    for (size_t i = 0; i < we.we_wordc; i++)
+    for (size_t i = 0; i < gl.gl_pathc; i++)
     {
-        string_t *expanded = string_create_from_cstr(we.we_wordv[i]);
+        string_t *expanded = string_create_from_cstr(gl.gl_pathv[i]);
 
         int sep = string_find_last_of_cstr(expanded, "/");
         int name_start = (sep >= 0) ? sep + 1 : 0;
@@ -430,7 +433,7 @@ strlist_t *glob_util_expand_path(const string_t *pattern)
         strlist_move_push_back(result, &expanded);
     }
 
-    wordfree(&we);
+    globfree(&gl);
 
     if (strlist_size(result) == 0)
     {

@@ -67,7 +67,7 @@ bool glob_util_match_str(const string_t *pattern, const string_t *string, int fl
  * Expand a glob pattern against the filesystem.
  *
  * Platform behaviors:
- * - POSIX: Uses wordexp() for full expansion including tilde, variables, etc.
+ * - POSIX: Uses glob(3): pattern matching only, results sorted
  * - UCRT: Uses _findfirst()/_findnext() for basic wildcard matching in current directory
  * - MIGA_ISO_C: Returns NULL (no filesystem access available)
  *

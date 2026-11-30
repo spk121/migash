@@ -175,4 +175,26 @@ assert_eq "*.nothing" "$result" "unmatched glob returns literal"
 cd - >/dev/null
 rm -rf "$TMPDIR/glob_empty_$$"
 
+
+# Pathname expansion only matches: no splitting, no re-expansion, any byte
+gdir="$TMPDIR/glob_literal_$$"
+mkdir -p "$gdir"
+cd "$gdir"
+touch a b "q'uote" 'semi;x'
+oldifs=$IFS
+IFS=
+x='a b*'
+result=$(echo $x)
+IFS=$oldifs
+assert_eq "a b*" "$result" "a pattern with a blank is not split into two patterns"
+x='$HOME*'
+result=$(echo $x)
+assert_eq '$HOME*' "$result" "a pattern is not parameter-expanded again"
+result=$(echo q\'*)
+assert_eq "q'uote" "$result" "a pattern containing a quote character"
+result=$(echo semi*)
+assert_eq "semi;x" "$result" "a pattern matching a name with a semicolon"
+cd - >/dev/null
+rm -rf "$gdir"
+
 finish_tests
