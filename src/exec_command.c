@@ -449,6 +449,77 @@ static void exec_child_run_script(miga_frame_t *frame, const char *path, char *c
 }
 #endif
 
+#ifdef MIGA_POSIX_API
+int exec_command_replace(miga_frame_t *frame, const char *cmd_name, char *const argv[],
+                         char *const *envp, const char *search_path)
+{
+    if (search_path)
+        setenv("PATH", search_path, 1);
+#if defined(HAVE_EXECVPE)
+    execvpe(cmd_name, argv, envp);
+    const char *path_env = search_path;
+#else
+    /* Manual PATH search fallback if execvpe is not available */
+    const char *path_env = search_path;
+    if (path_env && strchr(cmd_name, '/') == NULL)
+    {
+        /* Try each PATH entry in turn; an empty entry (PATH=, a leading,
+         * trailing or doubled ':') is the current directory. A file that
+         * exists but cannot be executed is remembered (status 126) while the
+         * search goes on. */
+        string_t *fullpath_str = string_create();
+        string_t *unexecutable = NULL;
+        int unexecutable_errno = 0;
+        const char *entry = path_env;
+        for (;;)
+        {
+            const char *colon = strchr(entry, ':');
+            int len = colon ? (int)(colon - entry) : (int)strlen(entry);
+            string_clear(fullpath_str);
+            if (len == 0)
+                string_append_cstr(fullpath_str, ".");
+            else
+                string_append_data(fullpath_str, entry, len);
+            string_append_cstr(fullpath_str, "/");
+            string_append_cstr(fullpath_str, cmd_name);
+            execve(string_cstr(fullpath_str), argv, envp);
+            if (errno == ENOEXEC)
+                exec_child_run_script(frame, string_cstr(fullpath_str), argv);
+            if (errno != ENOENT && errno != ENOTDIR && !unexecutable)
+            {
+                unexecutable = string_create_from(fullpath_str);
+                unexecutable_errno = errno;
+            }
+            if (!colon)
+                break;
+            entry = colon + 1;
+        }
+        string_destroy(&fullpath_str);
+        if (unexecutable)
+        {
+            fprintf(stderr, "%s: %s\n", string_cstr(unexecutable), strerror(unexecutable_errno));
+            string_destroy(&unexecutable);
+            return 126; // found but cannot execute (permission, format, etc.)
+        }
+        fprintf(stderr, "%s: command not found\n", cmd_name);
+        return 127;
+    }
+    execve(cmd_name, argv, envp);
+    if (errno == ENOEXEC)
+        exec_child_run_script(frame, cmd_name, argv);
+#endif
+    /* Either a path with '/' failed, or the PATH search was exhausted */
+    if (errno == ENOENT || (strchr(cmd_name, '/') == NULL && path_env == NULL))
+    {
+        fprintf(stderr, "%s: command not found\n", cmd_name);
+        return 127;
+    }
+    /* Found but cannot be executed */
+    fprintf(stderr, "%s: %s\n", cmd_name, strerror(errno));
+    return 126;
+}
+#endif
+
 exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t *frame,
                                                                    const ast_node_t *node)
 {
@@ -661,6 +732,14 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 status = assign_st;
                 cmd_exit_status = 1;
                 goto done_execution;
+            }
+            /* "x=1 exec cmd": cmd gets the assignments in its environment */
+            if (strcmp(cmd_name, "exec") == 0 && strlist_size(expanded_words) > 1)
+            {
+                for (int i = 0; i < token_list_size(assign_tokens); i++)
+                    variable_store_set_exported(frame->variables,
+                                                token_list_get(assign_tokens, i)->assignment_name,
+                                                true);
             }
         }
         else if (has_assignments && (func_body != NULL || is_regular))
@@ -895,75 +974,8 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             }
             xfree(cloexec_fds);
 
-            /* Exec */
-            if (search_path)
-                setenv("PATH", search_path, 1);
-#if defined(HAVE_EXECVPE)
-            execvpe(cmd_name, argv, envp);
-#else
-            /* Manual PATH search fallback if execvpe is not available */
-            const char *path_env = search_path;
-            if (path_env && strchr(cmd_name, '/') == NULL)
-            {
-                /* Try each PATH entry in turn; an empty entry (PATH=, a
-                 * leading, trailing or doubled ':') is the current
-                 * directory. A file that exists but cannot be executed is
-                 * remembered (status 126) while the search goes on. */
-                string_t *fullpath_str = string_create();
-                string_t *unexecutable = NULL;
-                int unexecutable_errno = 0;
-                const char *entry = path_env;
-                for (;;)
-                {
-                    const char *colon = strchr(entry, ':');
-                    int len = colon ? (int)(colon - entry) : (int)strlen(entry);
-                    string_clear(fullpath_str);
-                    if (len == 0)
-                        string_append_cstr(fullpath_str, ".");
-                    else
-                        string_append_data(fullpath_str, entry, len);
-                    string_append_cstr(fullpath_str, "/");
-                    string_append_cstr(fullpath_str, cmd_name);
-                    execve(string_cstr(fullpath_str), argv, envp);
-                    if (errno == ENOEXEC)
-                        exec_child_run_script(frame, string_cstr(fullpath_str), argv);
-                    if (errno != ENOENT && errno != ENOTDIR && !unexecutable)
-                    {
-                        unexecutable = string_create_from(fullpath_str);
-                        unexecutable_errno = errno;
-                    }
-                    if (!colon)
-                        break;
-                    entry = colon + 1;
-                }
-                if (unexecutable)
-                {
-                    fprintf(stderr, "%s: %s\n", string_cstr(unexecutable),
-                            strerror(unexecutable_errno));
-                    _exit(126); // found but cannot execute (permission, format, etc.)
-                }
-                fprintf(stderr, "%s: command not found\n", cmd_name);
-                _exit(127);
-            }
-            else
-            {
-                execve(cmd_name, argv, envp);
-                if (errno == ENOEXEC)
-                    exec_child_run_script(frame, cmd_name, argv);
-            }
-#endif
-            /* If we get here: either absolute path failed, or PATH search exhausted */
-            if (errno == ENOENT || (strchr(cmd_name, '/') == NULL && path_env == NULL))
-            {
-                fprintf(stderr, "%s: command not found\n", cmd_name);
-                _exit(127);
-            }
-            else
-            {
-                /* Found but cannot be executed */
-                fprintf(stderr, "%s: %s\n", cmd_name, strerror(errno));
-                _exit(126);
-            }
+            /* Exec (exits with 126 or 127 if the command cannot be run) */
+            _exit(exec_command_replace(frame, cmd_name, argv, envp, search_path));
         }
         else /* parent */
         {

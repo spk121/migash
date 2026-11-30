@@ -231,4 +231,13 @@ st=138" "$result" "wait with no operands is interrupted by a trapped signal"
 result=$($SH -c 'trap -Z; echo continued' 2>/dev/null)
 assert_eq "" "$result" "trap with an invalid option ends a non-interactive shell"
 
+
+# exit with no operand in a trap action exits with $? from before the action
+$SH -c "trap 'false; exit' EXIT; true" 2>/dev/null
+assert_eq "0" "$?" "exit in an EXIT trap keeps the status the shell was exiting with"
+$SH -c "trap '(exit 7); exit' EXIT; exit 3" 2>/dev/null
+assert_eq "3" "$?" "exit in an EXIT trap keeps the status given to exit"
+$SH -c "trap 'echo x; exit' EXIT; (exit 5)" >/dev/null 2>&1
+assert_eq "5" "$?" "exit in an EXIT trap keeps the status of the last command"
+
 finish_tests

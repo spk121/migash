@@ -1464,6 +1464,8 @@ exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, con
 
     /* Update LINENO before executing this command */
     exec_frame_update_lineno(frame, node);
+    if (frame->executor)
+        frame->executor->commands_dispatched++;
 
     /* set -n: commands are read and checked but not executed, from the
      * command after the one that set it onwards */

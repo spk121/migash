@@ -51,6 +51,7 @@
 #include "miga/frame.h"
 #include "exec_types_internal.h"
 #include "exec_frame.h"
+#include "exec_command.h"
 #include "trap_store.h"
 #include "func_store.h"
 #include "job_store.h"
@@ -138,9 +139,15 @@ int builtin_break(miga_frame_t *frame, const strlist_t *args)
         return 1;
     }
 
+    /* Outside any loop there is nothing to leave (POSIX leaves this
+     * unspecified): do nothing, as other shells do, rather than unwinding to
+     * the top and ending the script */
+    if (frame->loop_depth == 0)
+        return 0;
+
     /* A count larger than the number of enclosing loops means the
      * outermost one. */
-    if (frame->loop_depth > 0 && loop_count > frame->loop_depth)
+    if (loop_count > frame->loop_depth)
         loop_count = frame->loop_depth;
 
     frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_BREAK, loop_count);
@@ -184,9 +191,15 @@ int builtin_continue(miga_frame_t *frame, const strlist_t *args)
         return 1;
     }
 
+    /* Outside any loop there is nothing to leave (POSIX leaves this
+     * unspecified): do nothing, as other shells do, rather than unwinding to
+     * the top and ending the script */
+    if (frame->loop_depth == 0)
+        return 0;
+
     /* A count larger than the number of enclosing loops means the
      * outermost one. */
-    if (frame->loop_depth > 0 && loop_count > frame->loop_depth)
+    if (loop_count > frame->loop_depth)
         loop_count = frame->loop_depth;
 
     frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_CONTINUE, loop_count);
@@ -406,9 +419,14 @@ int builtin_dot(miga_frame_t *frame, const strlist_t *args)
     /* Run the file in a DOT_SCRIPT frame: it shares everything with the
      * caller but is the target for "return". */
     miga_frame_t *dot_frame = exec_frame_push(frame, EXEC_FRAME_DOT_SCRIPT, frame->executor, NULL);
+    unsigned long dispatched_before = frame->executor->commands_dispatched;
     miga_exec_status_t status = exec_execute_stream_once(frame->executor, fp);
     fclose(fp);
-    int exit_status = dot_frame->last_exit_status;
+    /* The status is that of the last command run in the file, or 0 if the
+     * file ran no command at all (it was empty, or only comments) */
+    int exit_status = frame->executor->commands_dispatched == dispatched_before
+                          ? 0
+                          : dot_frame->last_exit_status;
     /* A "return" was consumed by this frame; "exit" keeps unwinding. */
     if (dot_frame->pending_control_flow == MIGA_FRAME_FLOW_TOP || frame->executor->exit_requested)
         frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_TOP, 0);
@@ -532,19 +550,24 @@ int builtin_exec(miga_frame_t *frame, const strlist_t *args)
     }
 
 #ifdef MIGA_POSIX_API
-    // Build argv for execvp
-    char **argv = xmalloc((argc) * sizeof(char *));
+    /* Run the command with the shell's exported variables (prefix
+     * assignments have been exported for it) and the shell's PATH, through
+     * the same search as any external command */
+    char **argv = xmalloc((size_t)argc * sizeof(char *));
     for (int i = 1; i < argc; ++i)
-    {
         argv[i - 1] = (char *)string_cstr(strlist_at(args, i));
-    }
     argv[argc - 1] = NULL;
 
-    execvp(argv[0], argv);
-    // If execvp returns, it failed
-    fprintf(stderr, "exec: %s: %s\n", argv[0], strerror(errno));
+    string_t *path = frame_has_variable_cstr(frame, "PATH") ? frame_get_variable_cstr(frame, "PATH")
+                                                            : NULL;
+    char *const *envp = variable_store_get_envp(frame->variables);
+    fflush(stdout);
+    fflush(stderr);
+    int status = exec_command_replace(frame, argv[0], argv, envp, path ? string_cstr(path) : NULL);
+    if (path)
+        string_destroy(&path);
     xfree(argv);
-    return 127;
+    return status;
 #elif defined(MIGA_UCRT_API)
     // Build argv for _execvp
     char **argv = xmalloc((argc) * sizeof(char *));
@@ -577,7 +600,11 @@ int builtin_exit(miga_frame_t *frame, const strlist_t *args)
     Expects_not_null(args);
 
 
+    /* With no operand the status is $?; inside a trap action it is the value
+     * $? had when the action started (XCU exit) */
     int exit_status = frame_get_last_exit_status(frame);
+    if (frame->executor && frame->executor->trap_depth > 0)
+        exit_status = frame->executor->trap_entry_status;
 
     // Parse optional exit status argument
     if (strlist_size(args) > 1)
@@ -2030,12 +2057,12 @@ int builtin_type(miga_frame_t *frame, const strlist_t *args)
  *   hash [utility...]
  *   hash -r
  *
- * This shell searches PATH on every invocation and keeps no table of
- * remembered locations, so the table hash reports is always empty and -r has
- * nothing to forget. Operands are still looked up, as POSIX requires: a
- * utility that is not found is a diagnosed error (status 1); built-ins and
- * functions are accepted silently (POSIX says they are not reported). In an
- * interactive shell a bare "hash" explains why nothing is listed.
+ * hash adds each utility operand found through PATH to the list of remembered
+ * locations (built-ins and functions are not remembered: POSIX says they are
+ * not reported), reports the list when given no operands, and empties it
+ * with -r. The shell still searches PATH for every command, so a location is
+ * looked up again when it is reported and always reflects the current PATH.
+ * A utility that is not found is a diagnosed error (status 1).
  * ============================================================================
  */
 int builtin_hash(miga_frame_t *frame, const strlist_t *args)
@@ -2073,19 +2100,35 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
         first = i + 1;
     }
 
+    miga_exec_t *ex = frame->executor;
+    if (forget && ex->hashed_names)
+        strlist_destroy(&ex->hashed_names);
+
     if (first >= argc)
     {
-        /* Nothing is remembered, so there is nothing to list or to forget */
-        if (!forget && frame->executor && frame->executor->is_interactive)
-            fprintf(stderr, "hash: this shell does not remember utility locations; "
-                            "PATH is searched for every command\n");
+        /* Report the remembered locations (none after -r) */
+        if (!forget && ex->hashed_names)
+        {
+            FILE *out = builtin_stdout(frame);
+            for (int i = 0; i < strlist_size(ex->hashed_names); i++)
+            {
+                string_t *path = command_search_path(
+                    frame, string_cstr(strlist_at(ex->hashed_names, i)), false);
+                if (path)
+                {
+                    fprintf(out, "%s\n", string_cstr(path));
+                    string_destroy(&path);
+                }
+            }
+        }
         return 0;
     }
 
     int status = 0;
     for (int i = first; i < argc; i++)
     {
-        const char *name = string_cstr(strlist_at(args, i));
+        const string_t *name_str = strlist_at(args, i);
+        const char *name = string_cstr(name_str);
         string_t *detail = NULL;
         command_kind_t kind = command_classify(frame, name, false, &detail);
         if (detail)
@@ -2094,6 +2137,17 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
         {
             fprintf(stderr, "hash: %s: not found\n", name);
             status = 1;
+        }
+        else if (kind == CMD_KIND_FILE)
+        {
+            if (!ex->hashed_names)
+                ex->hashed_names = strlist_create();
+            bool known = false;
+            for (int j = 0; j < strlist_size(ex->hashed_names); j++)
+                if (string_eq(strlist_at(ex->hashed_names, j), name_str))
+                    known = true;
+            if (!known)
+                strlist_push_back(ex->hashed_names, name_str);
         }
     }
     return status;
@@ -2278,7 +2332,7 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
 
 /**
  * Helper: Format time in minutes and seconds
- * Outputs format: "XmY.YYYs" (minutes, decimal seconds)
+ * Outputs format: "XmY.YYYYYYs" (minutes, seconds with six decimals)
  */
 static void times_format_time(double seconds, char *buf, size_t buf_size)
 {
@@ -2288,7 +2342,8 @@ static void times_format_time(double seconds, char *buf, size_t buf_size)
     int minutes = (int)(seconds / 60.0);
     double secs = seconds - (minutes * 60.0);
 
-    snprintf(buf, buf_size, "%dm%.3fs", minutes, secs);
+    /* POSIX: "%dm%fs", and %f has six decimal places */
+    snprintf(buf, buf_size, "%dm%fs", minutes, secs);
 }
 
 #ifdef MIGA_POSIX_API
@@ -2366,10 +2421,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (all attributed to user time, no system time available) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000s\n", time_buf);
+    printf("%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available via standard UCRT) */
-    printf("0m0.000s 0m0.000s\n");
+    printf("0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
@@ -2399,10 +2454,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (best effort with available data) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000s\n", time_buf);
+    printf("%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available in ISO C) */
-    printf("0m0.000s 0m0.000s\n");
+    printf("0m0.000000s 0m0.000000s\n");
 
     return 0;
 }

@@ -249,4 +249,10 @@ SH="${TEST_SHELL:-sh}"
 result=$($SH -c 'readonly ro=1; for ro in a; do echo body; done; echo continued' 2>/dev/null)
 assert_eq "" "$result" "for over a readonly variable is a shell error"
 
+
+# break and continue outside a loop do nothing (the script goes on)
+result=$($SH -c 'break; echo after-break; continue; echo after-continue' 2>/dev/null)
+assert_eq "after-break
+after-continue" "$result" "break and continue outside a loop do not end the script"
+
 finish_tests

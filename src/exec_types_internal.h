@@ -236,6 +236,20 @@ struct miga_exec_t
     int getopts_optind;
     int getopts_charpos;
 
+    /* hash: the utilities whose locations are remembered (created on first
+     * use); each is looked up in the current PATH when reported */
+    strlist_t *hashed_names;
+
+    /* Number of commands dispatched so far (lets . tell a file that ran no
+     * command, whose exit status is 0) */
+    unsigned long commands_dispatched;
+
+    /* While a trap action runs: how deeply trap actions are nested, and the
+     * value of $? when the innermost one started (exit with no operand in a
+     * trap action exits with that status) */
+    int trap_depth;
+    int trap_entry_status;
+
     /* ─── Frame stack ─────────────────────────────────────────────────── */
 
     bool top_frame_initialized;

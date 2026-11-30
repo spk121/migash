@@ -35,4 +35,16 @@ struct ast_node_t;
 exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t *frame,
                                                                    const struct ast_node_t *node);
 
+#ifdef MIGA_POSIX_API
+/**
+ * Replace the current process with cmd_name (searched in search_path when it
+ * has no '/'; empty entries mean the current directory), running a file
+ * without #! as a shell script. Returns only if the command could not be run:
+ * 127 if it was not found, 126 if it was found but could not be executed
+ * (a diagnostic has been written to stderr).
+ */
+int exec_command_replace(miga_frame_t *frame, const char *cmd_name, char *const argv[],
+                         char *const *envp, const char *search_path);
+#endif
+
 #endif /* EXEC_COMMAND_H */
