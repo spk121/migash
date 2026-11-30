@@ -298,4 +298,11 @@ fr_in() { cat; } < "$fr_file"
 assert_eq "infunc" "$(fr_in)" "input redirection of a function definition"
 rm -f "$fr_file"
 
+
+# -----------------------------
+# printf octal escapes
+# -----------------------------
+assert_eq "A0H1" "$(printf '\101\60\1101')" "printf format \\ddd takes one to three octal digits"
+assert_eq "A A H1" "$(printf '%b %b %b' '\0101' '\101' '\1101')" "printf %b \\0ddd and \\ddd"
+
 finish_tests

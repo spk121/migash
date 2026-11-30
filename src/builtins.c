@@ -5762,8 +5762,12 @@ static string_t *printf_process_escapes(const char *str, int *stop_output)
             case '5':
             case '6':
             case '7': {
+                /* %b: \0ddd is a 0 followed by up to three octal digits;
+                 * \ddd (no leading 0) is also accepted, like other shells */
                 int val = 0;
                 int count = 0;
+                if (*p == '0')
+                    p++;
                 while (count < 3 && *p >= '0' && *p <= '7')
                 {
                     val = val * 8 + (*p - '0');
@@ -6053,11 +6057,17 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                 case '\\':
                     fputc('\\', out);
                     break;
-                case '0': /* Octal */
+                case '0':
+                case '1':
+                case '2':
+                case '3':
+                case '4':
+                case '5':
+                case '6':
+                case '7': /* \ddd: one to three octal digits */
                 {
                     int val = 0;
                     int count = 0;
-                    f++;
                     while (count < 3 && *f >= '0' && *f <= '7')
                     {
                         val = val * 8 + (*f - '0');
