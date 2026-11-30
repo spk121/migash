@@ -6,8 +6,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Conformance
 
-- **`case` fall-through.** `;&`, added by POSIX.1-2024, is a syntax error (as
-  in dash).
 - **`--help`.** `migash --help` is an unrecognized option; `--version` works.
 - **Contract checks on user input.** Some `Expects_*` contract macros can
   still be reached from script input, which aborts the shell where a

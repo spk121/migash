@@ -17,7 +17,7 @@ static const char normal_mode_operators[TOKEN_TYPE_COUNT][4] = {
     [TOKEN_DSEMI] = ";;",      [TOKEN_DLESS] = "<<",    [TOKEN_DGREAT] = ">>",
     [TOKEN_LESSAND] = "<&",    [TOKEN_GREATAND] = ">&", [TOKEN_LESSGREAT] = "<>",
     [TOKEN_CLOBBER] = ">|",    [TOKEN_PIPE] = "|",      [TOKEN_SEMI] = ";",
-    [TOKEN_AMPER] = "&",       [TOKEN_LPAREN] = "(",    [TOKEN_RPAREN] = ")",
+    [TOKEN_SEMIAND] = ";&",    [TOKEN_AMPER] = "&",       [TOKEN_LPAREN] = "(",    [TOKEN_RPAREN] = ")",
     [TOKEN_GREATER] = ">",     [TOKEN_LESS] = "<",
 };
 

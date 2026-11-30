@@ -2898,11 +2898,24 @@ exec_frame_execute_result_t exec_frame_execute_case_clause(miga_frame_t *frame, 
             {
                 matched = true;
 
-                /* Execute the body of this case item */
-                ast_node_t *body = item->data.case_item.body;
-                if (body)
+                /* Execute the body of this case item. An item that ends
+                 * with ;& goes on to run the body of the next item too,
+                 * without matching its patterns (XCU 2.9.4.3). */
+                for (int k = i; k < case_items->size; k++)
                 {
-                    result = exec_frame_execute_dispatch(frame, body);
+                    ast_node_t *run = case_items->nodes[k];
+                    if (!run || run->type != AST_CASE_ITEM)
+                        break;
+                    ast_node_t *body = run->data.case_item.body;
+                    if (body)
+                    {
+                        result = exec_frame_execute_dispatch(frame, body);
+                        if (result.status != MIGA_EXEC_STATUS_OK ||
+                            result.flow != MIGA_FRAME_FLOW_NORMAL || frame->executor->exit_requested)
+                            break;
+                    }
+                    if (run->data.case_item.action != CASE_ACTION_FALLTHROUGH)
+                        break;
                 }
 
                 break;

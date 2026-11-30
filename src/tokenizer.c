@@ -382,6 +382,7 @@ void tokenizer_update_command_position(tokenizer_t *tok, const token_t *token)
     case TOKEN_LPAREN:
     case TOKEN_RPAREN:  /* After ) in function definition, { should be recognized */
     case TOKEN_DSEMI:
+    case TOKEN_SEMIAND:
     case TOKEN_IF:
     case TOKEN_THEN:
     case TOKEN_ELSE:

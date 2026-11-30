@@ -1733,6 +1733,8 @@ parse_status_t gparse_case_item_ns(parser_t *parser, gnode_t **out_node)
  *                  |     pattern_list ')' compound_list DSEMI linebreak
  *                  | '(' pattern_list ')' linebreak     DSEMI linebreak
  *                  | '(' pattern_list ')' compound_list DSEMI linebreak
+ *
+ * where DSEMI may also be SEMI_AND (';&', fall through to the next item)
  * ============================================================================
  */
 parse_status_t gparse_case_item(parser_t *parser, gnode_t **out_node)
@@ -1809,10 +1811,11 @@ parse_status_t gparse_case_item(parser_t *parser, gnode_t **out_node)
         return PARSE_OK;
     }
 
-    /* DSEMI */
-    if (parser_current_token_type(parser) != TOKEN_DSEMI)
+    /* DSEMI or SEMI_AND */
+    if (parser_current_token_type(parser) != TOKEN_DSEMI &&
+        parser_current_token_type(parser) != TOKEN_SEMIAND)
     {
-        parser_set_error(parser, "Expected ';;' after case item");
+        parser_set_error(parser, "Expected ';;' or ';&' after case item");
         g_node_destroy(&node);
         if (lparen)
             g_node_destroy(&lparen);
