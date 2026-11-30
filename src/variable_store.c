@@ -241,6 +241,41 @@ variable_store_t *variable_store_create_from_envp(char * const *envp)
     return store;
 }
 
+/* Store an entry as it is, including a NULL value (a variable that has the
+ * export or readonly attribute but has not been assigned). */
+static void store_put_raw(variable_store_t *store, const string_t *name, const string_t *value,
+                          bool exported, bool read_only)
+{
+    variable_map_mapped_t mapped = {0};
+    mapped.value = value ? string_create_from(value) : NULL;
+    mapped.exported = exported;
+    mapped.read_only = read_only;
+    variable_map_insert_or_assign(store->map, name, &mapped);
+    if (mapped.value)
+        string_destroy(&mapped.value);
+    store->generation++;
+}
+
+var_store_error_t variable_store_declare(variable_store_t *store, const string_t *name,
+                                         bool exported, bool read_only)
+{
+    Expects_not_null(store);
+    Expects_not_null(name);
+    var_store_error_t err = validate_variable_name(name);
+    if (err != VAR_STORE_ERROR_NONE)
+        return err;
+    variable_map_mapped_t *mapped = variable_map_data_at(store->map, name);
+    if (mapped)
+    {
+        mapped->exported = mapped->exported || exported;
+        mapped->read_only = mapped->read_only || read_only;
+        store->generation++;
+        return VAR_STORE_ERROR_NONE;
+    }
+    store_put_raw(store, name, NULL, exported, read_only);
+    return VAR_STORE_ERROR_NONE;
+}
+
 variable_store_t *variable_store_clone(const variable_store_t *src)
 {
     Expects_not_null(src);
@@ -249,8 +284,8 @@ variable_store_t *variable_store_clone(const variable_store_t *src)
     while (!variable_map_iterator_equal(it, variable_map_end(src->map)))
     {
         const variable_map_entry_t *entry = variable_map_iterator_deref(it);
-        variable_store_add(clone, entry->key, entry->mapped.value, entry->mapped.exported,
-                           entry->mapped.read_only);
+        store_put_raw(clone, entry->key, entry->mapped.value, entry->mapped.exported,
+                      entry->mapped.read_only);
         variable_map_iterator_increment(&it);
     }
     return clone;
@@ -267,8 +302,8 @@ variable_store_t *variable_store_clone_exported(const variable_store_t *src)
         const variable_map_entry_t *entry = variable_map_iterator_deref(it);
         if (entry->mapped.exported)
         {
-            variable_store_add(clone, entry->key, entry->mapped.value, entry->mapped.exported,
-                               entry->mapped.read_only);
+            store_put_raw(clone, entry->key, entry->mapped.value, entry->mapped.exported,
+                          entry->mapped.read_only);
         }
         variable_map_iterator_increment(&it);
     }
@@ -408,12 +443,15 @@ void variable_store_remove_cstr(variable_store_t *store, const char *name)
     string_destroy(&name_str);
 }
 
+/* True if the variable is set: a name that only has attributes (export or
+ * readonly without a value) is not set. */
 bool variable_store_has_name(const variable_store_t *store, const string_t *name)
 {
     Expects_not_null(store);
     Expects_not_null(name);
 
-    return variable_map_contains(store->map, name);
+    const variable_map_entry_t *entry = find_entry(store, name);
+    return entry != NULL && entry->mapped.value != NULL;
 }
 
 bool variable_store_has_name_cstr(const variable_store_t *store, const char *name)
@@ -894,7 +932,8 @@ char *const *variable_store_get_envp(variable_store_t *store)
     // Add exported variables from current store
     for (int32_t i = 0; i < store->map->capacity; i++)
     {
-        if (store->map->entries[i].occupied && store->map->entries[i].mapped.exported)
+        if (store->map->entries[i].occupied && store->map->entries[i].mapped.exported &&
+            store->map->entries[i].mapped.value)
         {
             store->cached_envp[idx++] =
                 make_env_cstr(store->map->entries[i].key, store->map->entries[i].mapped.value);
@@ -926,7 +965,7 @@ void variable_store_copy_all(variable_store_t *dst, const variable_store_t *src)
         bool exported = src->map->entries[i].mapped.exported;
         bool read_only = src->map->entries[i].mapped.read_only;
 
-        variable_store_add(dst, name, value, exported, read_only);
+        store_put_raw(dst, name, value, exported, read_only);
     }
 }
 

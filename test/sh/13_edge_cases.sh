@@ -403,4 +403,20 @@ fi
 result=$($SH -c 'readonly ro_ex=1; export ro_ex; sh -c "echo \$ro_ex"')
 assert_eq "1" "$result" "export of a readonly variable puts it in the environment"
 
+
+# -----------------------------
+# export and readonly of an unset variable set only the attribute
+# -----------------------------
+result=$($SH -c 'export ex_u; echo "[${ex_u-unset}]"; env | grep -c "^ex_u="; ex_u=1; env | grep "^ex_u="')
+assert_eq "[unset]
+0
+ex_u=1" "$result" "export of an unset variable keeps it unset until assigned"
+result=$($SH -c 'export ex_p; export -p | grep " ex_p"')
+assert_eq "export ex_p" "$result" "export -p lists an exported unset variable without a value"
+result=$($SH -c 'readonly ro_u; echo "[${ro_u-unset}]"; readonly -p | grep " ro_u"')
+assert_eq "[unset]
+readonly ro_u" "$result" "readonly of an unset variable keeps it unset"
+result=$($SH -c 'export ex_x; unset ex_x; ex_x=1; env | grep -c "^ex_x="')
+assert_eq "0" "$result" "unset removes the export attribute of an unset variable"
+
 finish_tests

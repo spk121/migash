@@ -917,10 +917,9 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         }
         else if (!frame_has_variable(frame, name))
         {
-            /* Variable doesn't exist and no value provided - create with empty value */
-            string_t *empty = string_create();
-            frame_set_variable(frame, name, empty);
-            string_destroy(&empty);
+            /* POSIX: readonly of a variable that is not set gives it the
+             * attribute only; it stays unset (and can never be set) */
+            variable_store_declare(frame->variables, name, false, false);
         }
 
         if (string_eq_cstr(name, "LINENO"))
@@ -2764,13 +2763,11 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
         }
         else
         {
-            /* Unset variable using frame API */
-            if (!frame_has_variable(frame, strlist_at(args, i)))
-            {
-                /* POSIX: unsetting a variable that is not set is not an error */
-                continue;
-            }
-            else if (frame_variable_is_readonly(frame, strlist_at(args, i)))
+            /* Unset variable using frame API. A variable that is not set
+             * may still have the export or readonly attribute: unset removes
+             * the former and fails for the latter. Unsetting a name that does
+             * not exist at all is not an error. */
+            if (frame_variable_is_readonly(frame, strlist_at(args, i)))
             {
                 fprintf(stderr, "unset: variable '%s' is read-only\n",
                         string_cstr(strlist_at(args, i)));

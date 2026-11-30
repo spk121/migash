@@ -285,7 +285,8 @@ miga_var_status_t frame_set_variable(miga_frame_t *frame, const string_t *name,
 
     if (exists && view.read_only)
     {
-        if (string_compare(view.value, value) != 0)
+        /* a readonly variable without a value cannot be given one either */
+        if (!view.value || string_compare(view.value, value) != 0)
         {
             return MIGA_VAR_STATUS_READ_ONLY;
         }
@@ -345,7 +346,8 @@ miga_var_status_t frame_set_persistent_variable(miga_frame_t *frame, const strin
 
     if (exists && view.read_only)
     {
-        if (string_compare(view.value, value) != 0)
+        /* a readonly variable without a value cannot be given one either */
+        if (!view.value || string_compare(view.value, value) != 0)
         {
             return MIGA_VAR_STATUS_READ_ONLY;
         }
@@ -452,7 +454,7 @@ miga_export_status_t frame_export_variable(miga_frame_t *frame, const string_t *
     if (exists && view.read_only)
     {
         /* Check if we're trying to change the value */
-        if (value && !string_eq(view.value, value))
+        if (value && (!view.value || !string_eq(view.value, value)))
         {
             return MIGA_EXPORT_STATUS_READONLY;
         }
@@ -473,11 +475,10 @@ miga_export_status_t frame_export_variable(miga_frame_t *frame, const string_t *
     }
     else if (!exists)
     {
-        /* If value is NULL and variable doesn't exist, create with empty value */
-        string_t *empty = string_create();
-        miga_var_status_t set_result = frame_set_variable(frame, name, empty);
-        string_destroy(&empty);
-        if (set_result != MIGA_VAR_STATUS_OK)
+        /* POSIX: export of a variable that is not set gives it the export
+         * attribute only; it stays unset (and out of the environment) until
+         * it is assigned */
+        if (variable_store_declare(vars, name, true, false) != VAR_STORE_ERROR_NONE)
         {
             return MIGA_EXPORT_STATUS_SYSTEM_ERROR;
         }
@@ -500,6 +501,8 @@ miga_export_status_t frame_export_variable(miga_frame_t *frame, const string_t *
         return MIGA_EXPORT_STATUS_SYSTEM_ERROR;
     }
 
+    if (!current_view.value)
+        return MIGA_EXPORT_STATUS_SUCCESS; /* exported, but not set yet */
     const char *name_str = string_cstr(name);
     const char *value_str = string_cstr(current_view.value);
 
@@ -620,7 +623,11 @@ static void print_exported_var_callback(const string_t *name, const string_t *va
     (void)read_only;
     print_var_context_t *ctx = user_data;
 
-    if (exported)
+    if (exported && !value)
+    {
+        fprintf(ctx->output, "export %s\n", string_cstr(name));
+    }
+    else if (exported)
     {
         fprintf(ctx->output, "export %s=", string_cstr(name));
         fprint_single_quoted(ctx->output, string_cstr(value));
@@ -646,7 +653,11 @@ static void print_readonly_var_callback(const string_t *name, const string_t *va
     (void)exported;
     print_var_context_t *ctx = user_data;
 
-    if (read_only)
+    if (read_only && !value)
+    {
+        fprintf(ctx->output, "readonly %s\n", string_cstr(name));
+    }
+    else if (read_only)
     {
         fprintf(ctx->output, "readonly %s=", string_cstr(name));
         fprint_single_quoted(ctx->output, string_cstr(value));
@@ -687,6 +698,13 @@ static void frame_collect_var(const string_t *name, const string_t *value, bool 
                               bool read_only, void *user_data)
 {
     frame_collect_ctx_t *ctx = user_data;
+    (void)exported;
+    (void)read_only;
+
+    /* set lists the variables that are set; a name that only has the
+     * export or readonly attribute is not */
+    if (!value)
+        return;
 
     if (ctx->count >= ctx->capacity)
     {
@@ -719,6 +737,9 @@ static void print_var_callback(const string_t *name, const string_t *value, bool
                                bool read_only, void *user_data)
 {
     print_all_var_context_t *ctx = user_data;
+
+    if (!value)
+        return; /* not set */
 
     if (ctx->reusable)
     {
