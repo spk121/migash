@@ -183,7 +183,7 @@ pe_dir="$TMPDIR/migash_pathent_$$"
 mkdir -p "$pe_dir"
 printf 'echo ran-from-cwd\n' > "$pe_dir/pe_cmd"
 chmod +x "$pe_dir/pe_cmd"
-result=$(cd "$pe_dir" && PATH= $SH -c 'pe_cmd' 2>&1)
+result=$(cd "$pe_dir" && $SH -c 'PATH=; pe_cmd' 2>&1)
 assert_eq "ran-from-cwd" "$result" "PATH= searches the current directory"
 result=$(cd "$pe_dir" && $SH -c 'PATH=/nonexistent::/nonexistent2; pe_cmd' 2>&1)
 assert_eq "ran-from-cwd" "$result" "an empty PATH entry in the middle is the current directory"
