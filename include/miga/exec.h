@@ -56,6 +56,22 @@ MIGA_EXTERN_C_START
 MIGA_API miga_exec_t *exec_create(void);
 
 /**
+ * Global set-up and tear-down for a program embedding libmigash: call
+ * exec_library_init() before exec_create() and exec_library_shutdown() after
+ * the last exec_destroy(). They set up and release the library's memory
+ * arena; exec_library_init() does nothing if it is already set up.
+ */
+MIGA_API void exec_library_init(void);
+MIGA_API void exec_library_shutdown(void);
+
+/**
+ * The builtin API version the library was built with. An embedding program
+ * compares it with MIGA_BUILTIN_API_VERSION, the version of the headers it
+ * was compiled with, before defining builtins.
+ */
+MIGA_API int exec_builtin_api_version(void);
+
+/**
  * Destroy an executor and free all associated memory.
  * Safe to call with a pointer to NULL.
  *

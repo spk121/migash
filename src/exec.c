@@ -999,6 +999,22 @@ miga_builtin_status_t exec_restore_builtin(miga_exec_t *executor, const char *na
     return MIGA_BUILTIN_OK;
 }
 
+void exec_library_init(void)
+{
+    if (!miga_arena_get_global()->initialized)
+        miga_arena_init();
+}
+
+void exec_library_shutdown(void)
+{
+    miga_arena_end();
+}
+
+int exec_builtin_api_version(void)
+{
+    return MIGA_BUILTIN_API_VERSION;
+}
+
 miga_builtin_fn_t exec_get_default_builtin(const char *name, miga_builtin_category_t *category_out)
 {
     const builtin_default_t *d = builtin_default_find(name);

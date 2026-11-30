@@ -72,6 +72,11 @@ typedef enum miga_builtin_category_t
    non-zero indicates failure. See EXEC_EXIT_* for standard values. */
  typedef int (*miga_builtin_fn_t)(miga_frame_t *frame, strlist_t *args);
 
+/* The version of the builtin API described by these headers: compare it
+   with exec_builtin_api_version() before defining builtins. Bumped when the
+   builtin ABI changes incompatibly. */
+#define MIGA_BUILTIN_API_VERSION 1
+
 /* A builtin defined by an embedding program, with a context pointer: the
    USER_DATA given in its definition. ARGS[0] is the name it was invoked by;
    all words are fully expanded. Returns the exit status. */

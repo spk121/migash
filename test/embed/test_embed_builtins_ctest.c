@@ -555,7 +555,14 @@ CTEST(test_for_each_builtin)
 
 int main(void)
 {
-    miga_arena_init();
+    exec_library_init();
+    exec_library_init(); /* a second call does nothing */
+    if (exec_builtin_api_version() != MIGA_BUILTIN_API_VERSION)
+    {
+        printf("Bail out! builtin API version %d, headers %d\n", exec_builtin_api_version(),
+               MIGA_BUILTIN_API_VERSION);
+        return 1;
+    }
 
     CTestEntry *suite[] = {
         CTEST_ENTRY(test_override_before_setup),
@@ -579,6 +586,6 @@ int main(void)
     };
     int result = ctest_run_suite(suite);
 
-    miga_arena_end();
+    exec_library_shutdown();
     return result;
 }
