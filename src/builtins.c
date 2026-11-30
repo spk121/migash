@@ -4599,12 +4599,29 @@ static bool wait_retry_after_eintr(void)
     return true;
 }
 
+/* True if a trapped signal has arrived and the wait must end. Checked before
+ * each blocking waitpid(): a signal that arrives while the shell is between
+ * two waitpid() calls (collecting one child, about to wait for the next)
+ * interrupts no system call, so EINTR alone would miss it. */
+static bool wait_interrupted(void)
+{
+    if (g_wait_signal)
+        return true;
+    int sig = trap_store_first_pending();
+    if (sig > 0)
+    {
+        g_wait_signal = sig;
+        return true;
+    }
+    return false;
+}
+
 /* Wait for one process of a job and record how it ended. A process the
  * reaper collected already has its status recorded; one that is no longer
  * our child for another reason is recorded as status 127. */
 static void wait_for_job_process(job_store_t *jobs, process_t *proc)
 {
-    if (proc->state == JOB_DONE || proc->state == JOB_TERMINATED || g_wait_signal)
+    if (proc->state == JOB_DONE || proc->state == JOB_TERMINATED || wait_interrupted())
         return;
     int status;
     pid_t result;
@@ -4659,8 +4676,9 @@ static int wait_for_job(miga_frame_t *frame, int job_id, const char *target_str)
         /* Wait for any process in the job's process group */
         int status;
         pid_t result;
-        while ((result = waitpid(-job->pgid, &status, 0)) > 0 ||
-               (result == -1 && errno == EINTR && wait_retry_after_eintr()))
+        while (!wait_interrupted() &&
+               ((result = waitpid(-job->pgid, &status, 0)) > 0 ||
+                (result == -1 && errno == EINTR && wait_retry_after_eintr())))
         {
             if (result > 0)
             {
@@ -4854,8 +4872,9 @@ static int wait_for_all(miga_frame_t *frame)
     pid_t result;
 
     /* Wait for all child processes */
-    while ((result = waitpid(-1, &status, 0)) > 0 ||
-           (result == -1 && errno == EINTR && wait_retry_after_eintr()))
+    while (!wait_interrupted() &&
+           ((result = waitpid(-1, &status, 0)) > 0 ||
+            (result == -1 && errno == EINTR && wait_retry_after_eintr())))
     {
         if (result > 0)
         {
