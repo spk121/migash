@@ -473,7 +473,10 @@ static string_t *strip_inner_dquotes(const string_t *raw)
         char c = t[i];
         if (c == '\\' && i + 1 < n)
         {
-            string_append_char(out, c);
+            /* \} quotes the brace that would otherwise end the expansion;
+             * the backslash is removed like the one in \" */
+            if (t[i + 1] != '}' || depth > 0 || in_backquote)
+                string_append_char(out, c);
             string_append_char(out, t[++i]);
             continue;
         }

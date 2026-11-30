@@ -159,4 +159,10 @@ assert_eq "1" "$($SH -c 'set -- a b; echo ${##}')" '${##} is the length of $#'
 assert_eq "ok" "$($SH -c 'echo ${#$}' | grep -q '^[0-9][0-9]*$' && echo ok)" '${#$} is the length of $$'
 assert_eq "2" "$($SH -c 'set -- a b; echo ${#-x}')" '${#-x} is still $# with a default'
 
+
+# A backslash quotes } in the word of a double-quoted expansion
+unset unsetvar
+assert_eq "}" "${unsetvar-\}}" 'backslash-brace in a double-quoted default word'
+assert_eq "a}b" "${unsetvar-a\}b}" 'backslash-brace inside a double-quoted default word'
+
 finish_tests
