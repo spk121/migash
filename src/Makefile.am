@@ -104,10 +104,13 @@ libmigash_internal_la_SOURCES = \
     exec_types_internal.h
 
 # Libtool ABI versioning: current:revision:age
-# See the "Libtool Version-Info" section below for how to update this.
+# For each release: if the library's source changed, increment revision; if
+# its interface changed, increment current and set revision to 0; then if
+# interfaces were added, increment age, and if any were removed or changed,
+# set age to 0. 0.0.1 is the first release: 0:0:0.
 libmigash_la_SOURCES =
 libmigash_la_LIBADD = libmigash_internal.la
-libmigash_la_LDFLAGS = -version-info 1:0:0
+libmigash_la_LDFLAGS = -version-info 0:0:0
 if ENABLE_WIN32_DLL
 libmigash_la_LDFLAGS += -no-undefined
 endif
