@@ -158,4 +158,9 @@ result=$($SH -c 'f() { f() { echo second; }; echo first; }; f; f' 2>&1)
 assert_eq "first
 second" "$result" "a function that redefines itself finishes running"
 
+
+# return in a subshell of a function ends the subshell with its status
+f() { (return 4; echo no); echo "after $?"; }
+assert_eq "after 4" "$(f)" "return inside ( ) in a function"
+
 finish_tests

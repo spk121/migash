@@ -477,7 +477,7 @@ static const exec_frame_policy_t EXEC_FRAME_POLICIES[EXEC_FRAME_TYPE_COUNT] = {
              },
          .flow =
              {
-                 .return_behavior = EXEC_RETURN_DISALLOWED,
+                 .return_behavior = EXEC_RETURN_TARGET, /* return ends the subshell */
                  .loop_control = EXEC_LOOP_DISALLOWED,
                  .is_loop = false,
              },
