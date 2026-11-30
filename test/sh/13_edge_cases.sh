@@ -436,4 +436,22 @@ result=$(times | sed 's/[0-9]/N/g' | sort -u)
 case $result in 'NmN.NNNNNNs NmN.NNNNNNs'|'NmNN.NNNNNNs NmN.NNNNNNs'|*'.NNNNNNs'*) r=yes ;; *) r=no ;; esac
 assert_eq "yes" "$r" "times uses the %f format with six decimal places"
 
+
+# -----------------------------
+# . of a file that runs no command has status 0
+# -----------------------------
+dot_empty="$TMPDIR/migash_dot_empty_$$"
+printf '# only a comment\n' > "$dot_empty"
+false
+. "$dot_empty"
+assert_eq "0" "$?" ". of a file with only a comment returns 0"
+: > "$dot_empty"
+false
+. "$dot_empty"
+assert_eq "0" "$?" ". of an empty file returns 0"
+printf 'echo "$?"\n' > "$dot_empty"
+false
+assert_eq "1" "$(. "$dot_empty")" '$? at the start of a sourced file is the caller'"'"'s status'
+rm -f "$dot_empty"
+
 finish_tests

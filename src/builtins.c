@@ -406,9 +406,14 @@ int builtin_dot(miga_frame_t *frame, const strlist_t *args)
     /* Run the file in a DOT_SCRIPT frame: it shares everything with the
      * caller but is the target for "return". */
     miga_frame_t *dot_frame = exec_frame_push(frame, EXEC_FRAME_DOT_SCRIPT, frame->executor, NULL);
+    unsigned long dispatched_before = frame->executor->commands_dispatched;
     miga_exec_status_t status = exec_execute_stream_once(frame->executor, fp);
     fclose(fp);
-    int exit_status = dot_frame->last_exit_status;
+    /* The status is that of the last command run in the file, or 0 if the
+     * file ran no command at all (it was empty, or only comments) */
+    int exit_status = frame->executor->commands_dispatched == dispatched_before
+                          ? 0
+                          : dot_frame->last_exit_status;
     /* A "return" was consumed by this frame; "exit" keeps unwinding. */
     if (dot_frame->pending_control_flow == MIGA_FRAME_FLOW_TOP || frame->executor->exit_requested)
         frame_set_pending_control_flow(frame, MIGA_FRAME_FLOW_TOP, 0);

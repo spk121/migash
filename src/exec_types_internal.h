@@ -240,6 +240,10 @@ struct miga_exec_t
      * use); each is looked up in the current PATH when reported */
     strlist_t *hashed_names;
 
+    /* Number of commands dispatched so far (lets . tell a file that ran no
+     * command, whose exit status is 0) */
+    unsigned long commands_dispatched;
+
     /* ─── Frame stack ─────────────────────────────────────────────────── */
 
     bool top_frame_initialized;
