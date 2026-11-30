@@ -167,6 +167,9 @@ struct lexer_t
  * that a pattern's ')' is not taken for the closing parenthesis */
     bool cmd_subst_sq;
     bool cmd_subst_dq;
+    /* bit n: whether text was double-quoted when the paren that opened
+     * nesting level n+1 was seen, restored at its closing paren */
+    unsigned long long cmd_subst_dq_stack;
     int cmd_subst_case_depth[16];
     int cmd_subst_case_count;
     /* here-documents inside $( ): delimiters announced by "<<" on the current

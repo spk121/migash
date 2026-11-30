@@ -120,4 +120,15 @@ result=$(cat < "$TMPDIR/cmdsub_test_$$")
 assert_eq "file content" "$result" "command sub with redirection"
 rm -f "$TMPDIR/cmdsub_test_$$"
 
+
+# Parentheses inside quotes within $( ) do not end it
+assert_eq ")" "$(echo ")")" 'double-quoted ) inside $( )'
+assert_eq ")" "$(echo "$(echo ")")")" 'double-quoted ) inside nested $( ) in double quotes'
+assert_eq "(" "$(echo "(")" 'double-quoted ( inside $( )'
+assert_eq 'x"y)' "$(echo "x\"y)")" 'escaped double quote inside a double-quoted string in $( )'
+result="$(echo "a)
+b")"
+assert_eq "a)
+b" "$result" 'quoted ) in a $( ) that spans lines'
+
 finish_tests
