@@ -24,8 +24,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 - **A C API for input and output** (sending commands and collecting their
   output by function call) is not designed yet; see the TODO section of
   [embedding-builtins.md](embedding-builtins.md).
-- **Public surface.** `libmigash.h` also exports the allocator (`xalloc.h`)
-  and mutex (`mutex.h`) headers. Decide what of them is meant to be public.
 - **One interpreter per process:** the memory arena and signal handling are
   global.
 

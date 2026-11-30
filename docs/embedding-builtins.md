@@ -75,6 +75,14 @@ prevented from doing so, but only what this document describes is supported.
   `hello is a shell builtin (myshell)`. `command -v` prints just the name.
 - **One interpreter per process.** The memory arena and signal handling are
   global.
+- **Memory the library returns** is the caller's when its documentation says
+  so: free a `string_t *` with `string_destroy()`, a `strlist_t *` with
+  `strlist_destroy()`, and a `char *` (a `_cstr` getter such as
+  `exec_get_ps1_cstr()`, or `string_release()`) with `miga_free()`. The
+  library allocates from its own arena, so `free()` must not be used on it.
+  The other allocator and arena functions in `miga/xalloc.h` (and
+  `miga/mutex.h`, which it includes) are for the shell itself, not part of
+  this API.
 
 ## Reference
 

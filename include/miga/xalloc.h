@@ -130,6 +130,15 @@ MIGA_API extern miga_arena_t *miga_arena_get_global(void);
 
 
 /**
+ * Free memory that a libmigash function returned for the caller to free (a
+ * char * or char ** documented as "Caller frees"). Such memory belongs to
+ * the library's arena: freeing it with free() would leave the arena holding
+ * a dangling pointer. Strings and string lists are freed with
+ * string_destroy() and strlist_destroy() instead. Safe to call with NULL.
+ */
+MIGA_API void miga_free(void *ptr);
+
+/**
  * Initialize the global arena allocator.
  * Optional — the arena will lazy-initialize on first use if this is not called.
  * Calling this explicitly allows a clean reset of all state.

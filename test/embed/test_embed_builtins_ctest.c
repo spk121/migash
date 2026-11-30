@@ -566,6 +566,28 @@ CTEST(test_for_each_builtin)
     exec_destroy(&ex);
 }
 
+/* Memory the library hands to the caller is freed with miga_free(), which
+ * keeps the arena's books right (a sanitizer build reports a mismatch). */
+CTEST(test_miga_free)
+{
+    reset();
+    miga_exec_t *ex = exec_create();
+    exec_setup_noninteractive(ex);
+    exec_execute_command_string(ex, "PS1='p> '");
+
+    char *ps1 = exec_get_ps1_cstr(ex);
+    CTEST_ASSERT(ctest, ps1 && strcmp(ps1, "p> ") == 0, "exec_get_ps1_cstr gives PS1");
+    miga_free(ps1);
+
+    string_t *s = string_create_from_cstr("abc");
+    char *raw = string_release(&s);
+    CTEST_ASSERT(ctest, raw && strcmp(raw, "abc") == 0 && s == NULL, "string_release hands over its text");
+    miga_free(raw);
+    miga_free(NULL);
+
+    exec_destroy(&ex);
+}
+
 int main(void)
 {
     exec_library_init();
@@ -595,6 +617,7 @@ int main(void)
         CTEST_ENTRY(test_provider_in_type),
         CTEST_ENTRY(test_call_default_builtin),
         CTEST_ENTRY(test_for_each_builtin),
+        CTEST_ENTRY(test_miga_free),
         NULL,
     };
     int result = ctest_run_suite(suite);

@@ -695,19 +695,22 @@ MIGA_API void exec_reset_pipe_statuses(miga_exec_t *executor);
 
 /**
  * Get the raw PS1 value from the variable store.
- * Returns a default if PS1 is not set.  Caller frees.
+ * Returns a default if PS1 is not set.  Caller frees (string_destroy(), or
+ * miga_free() for the _cstr form).
  */
 MIGA_API string_t *exec_get_ps1(const miga_exec_t *executor);
 MIGA_API char *exec_get_ps1_cstr(const miga_exec_t *executor);
 
 /**
- * Get PS1 with all prompt expansions applied.  Caller frees.
+ * Get PS1 with all prompt expansions applied.  Caller frees (string_destroy(),
+ * or miga_free() for the _cstr form).
  */
 MIGA_API string_t *exec_get_rendered_ps1(const miga_exec_t *executor);
 MIGA_API char *exec_get_rendered_ps1_cstr(const miga_exec_t *executor);
 
 /**
- * Get the raw PS2 value.  PS2 is never expanded.  Caller frees.
+ * Get the raw PS2 value.  PS2 is never expanded.  Caller frees
+ * (string_destroy(), or miga_free() for the _cstr form).
  */
 MIGA_API string_t *exec_get_ps2(const miga_exec_t *executor);
 MIGA_API char *exec_get_ps2_cstr(const miga_exec_t *executor);
