@@ -599,6 +599,21 @@ typedef struct
     FILE *output;
 } print_var_context_t;
 
+/* Write a value in single quotes, so that the output can be read back as
+ * shell input. */
+static void fprint_single_quoted(FILE *out, const char *value)
+{
+    fputc('\'', out);
+    for (const char *p = value; *p; p++)
+    {
+        if (*p == '\'')
+            fputs("'\\''", out);
+        else
+            fputc(*p, out);
+    }
+    fputc('\'', out);
+}
+
 static void print_exported_var_callback(const string_t *name, const string_t *value, bool exported,
                                         bool read_only, void *user_data)
 {
@@ -607,7 +622,9 @@ static void print_exported_var_callback(const string_t *name, const string_t *va
 
     if (exported)
     {
-        fprintf(ctx->output, "export %s=%s\n", string_cstr(name), string_cstr(value));
+        fprintf(ctx->output, "export %s=", string_cstr(name));
+        fprint_single_quoted(ctx->output, string_cstr(value));
+        fputc('\n', ctx->output);
     }
 }
 
@@ -631,7 +648,9 @@ static void print_readonly_var_callback(const string_t *name, const string_t *va
 
     if (read_only)
     {
-        fprintf(ctx->output, "readonly %s=%s\n", string_cstr(name), string_cstr(value));
+        fprintf(ctx->output, "readonly %s=", string_cstr(name));
+        fprint_single_quoted(ctx->output, string_cstr(value));
+        fputc('\n', ctx->output);
     }
 }
 

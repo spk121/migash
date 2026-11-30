@@ -275,4 +275,15 @@ read result < "$TMPDIR/migash_ppid_$$"
 rm -f "$TMPDIR/migash_ppid_$$"
 assert_eq "$$" "$result" "PPID of a child shell is this shell's PID"
 
+
+# -----------------------------
+# export -p and readonly -p write input the shell can read back
+# -----------------------------
+result=$($SH -c 'export MG_P=1; export -p' | grep MG_P)
+assert_eq "export MG_P='1'" "$result" "export -p lists exported variables"
+result=$($SH -c "export MG_Q=\"it's a b\"; eval \"\$(export -p | grep MG_Q)\"; echo \"\$MG_Q\"")
+assert_eq "it's a b" "$result" "export -p output can be read back"
+result=$($SH -c "readonly MG_R='x y'; readonly -p" | grep MG_R)
+assert_eq "readonly MG_R='x y'" "$result" "readonly -p quotes values"
+
 finish_tests
