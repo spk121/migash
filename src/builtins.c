@@ -2540,6 +2540,9 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
     /* Initialize getopt state for re-entrant parsing */
     struct getopt_state state;
     getopt_state_init(&state);
+    /* Usage errors are reported through the frame, so that the shell treats
+     * them as errors of a special built-in */
+    state.opterr = 0;
 
     /* Use getopt_long_plus_r_string to parse options */
     while ((c = getopt_long_plus_r_string(args, optstring_str, long_options, &longind, &state)) != -1)
@@ -2577,7 +2580,7 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
 
             if (!builtin_set_is_valid_o_arg(state.optarg))
             {
-                fprintf(stderr, "set: invalid -o option: %s\n", state.optarg);
+                frame_set_error_printf(frame, "set: invalid -o option: %s", state.optarg);
                 string_destroy(&optstring_str);
                 return 2;
             }
@@ -2585,9 +2588,12 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
             /* Set or unset the named option based on prefix */
             /* state.opt_plus_prefix = true means +o (unset), false means -o (set) */
             bool value = !state.opt_plus_prefix;
-            if (!frame_set_named_option_cstr(frame, state.optarg, value, state.opt_plus_prefix))
+            /* Turning off an option that is not supported changes nothing
+             * (so "set +o" output can be read back); turning it on fails */
+            if (!frame_set_named_option_cstr(frame, state.optarg, value, state.opt_plus_prefix) &&
+                value)
             {
-                fprintf(stderr, "set: option '%s' not supported yet\n", state.optarg);
+                frame_set_error_printf(frame, "set: option '%s' not supported yet", state.optarg);
                 string_destroy(&optstring_str);
                 return 1;
             }
@@ -2595,12 +2601,13 @@ int builtin_set(miga_frame_t *frame, const strlist_t *args)
             break;
 
         case '?':
-            /* Error - getopt already printed error message */
+            frame_set_error_printf(frame, "set: invalid option: %c%c",
+                                   state.opt_plus_prefix ? '+' : '-', state.optopt);
             string_destroy(&optstring_str);
             return 2;
 
         default:
-            fprintf(stderr, "set: internal error in option parsing\n");
+            frame_set_error_printf(frame, "set: internal error in option parsing");
             string_destroy(&optstring_str);
             return 2;
         }
