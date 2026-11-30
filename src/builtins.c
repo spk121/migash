@@ -3366,7 +3366,16 @@ static int cd_do_chdir(miga_frame_t *frame,
     if (print_dir)
         printf("%s\n", new_cwd);
 
-    frame_set_persistent_variable_cstr(frame, "OLDPWD", old_cwd);
+    /* OLDPWD is the value PWD had (the logical directory), falling back to
+     * the physical one when PWD is unset or empty */
+    string_t *old_pwd = frame_has_variable_cstr(frame, "PWD") ? frame_get_variable_cstr(frame, "PWD")
+                                                              : NULL;
+    if (old_pwd && !string_empty(old_pwd))
+        frame_set_persistent_variable_cstr(frame, "OLDPWD", string_cstr(old_pwd));
+    else
+        frame_set_persistent_variable_cstr(frame, "OLDPWD", old_cwd);
+    if (old_pwd)
+        string_destroy(&old_pwd);
     frame_set_persistent_variable_cstr(frame, "PWD", new_cwd);
     free(old_cwd); /* from getcwd(3) */
     xfree(new_cwd);

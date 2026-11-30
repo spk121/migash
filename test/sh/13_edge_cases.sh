@@ -335,4 +335,17 @@ result=$($SH -c "PATH=/usr/bin:$sp_dir/bin:/bin; . sp_dot.sh")
 assert_eq "sourced" "$result" ". finds a file in a later PATH directory"
 rm -rf "$sp_dir"
 
+
+# -----------------------------
+# OLDPWD keeps the logical directory
+# -----------------------------
+ld="$TMPDIR/migash_lpwd_$$"
+mkdir -p "$ld/real"
+ln -s "$ld/real" "$ld/link"
+result=$(cd "$ld/link" && cd .. && echo "$OLDPWD")
+assert_eq "$ld/link" "$result" "OLDPWD is the old PWD, not the physical directory"
+result=$(cd "$ld/link" && cd .. && cd - >/dev/null && pwd)
+assert_eq "$ld/link" "$result" "cd - returns to the logical directory"
+rm -rf "$ld"
+
 finish_tests
