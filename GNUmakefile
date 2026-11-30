@@ -26,6 +26,7 @@ BUILD_TYPE ?= Debug
 # Optional features
 ENABLE_SANITIZERS ?= 0
 ENABLE_COVERAGE ?= 0
+ENABLE_ARENA_STATS ?= 0
 
 # Derived flags
 ifeq ($(BUILD_TYPE),Debug)
@@ -125,8 +126,14 @@ CFLAGS += -I $(BUILD_DIR)/include
 
 # Generated configuration header, as produced by configure / CMake
 CONFIG_HEADER := $(BUILD_DIR)/include/miga/migaconf.h
+ifeq ($(ENABLE_ARENA_STATS),1)
+  ARENA_STATS_DEFINE := \#define MIGA_ARENA_STATS 1
+else
+  ARENA_STATS_DEFINE := /* \#undef MIGA_ARENA_STATS */
+endif
 $(CONFIG_HEADER): include/miga/migaconf.h.in
-	sed 's/@CONFIG_DEFINE@/#define $(API_MACRO) 1/' $< > $@
+	sed -e 's|@CONFIG_DEFINE@|#define $(API_MACRO) 1|' \
+	    -e 's|@ARENA_STATS_DEFINE@|$(ARENA_STATS_DEFINE)|' $< > $@
 
 # --------------------------------------------------------------------------
 # Source lists (mirroring the CMake structure)
