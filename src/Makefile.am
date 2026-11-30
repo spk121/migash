@@ -99,7 +99,9 @@ libmigash_internal_la_SOURCES = \
     xalloc.c \
     shell.c \
     shell.h \
-    shell_main.c
+    shell_main.c \
+    exec_frame_policy.h \
+    exec_types_internal.h
 
 # Libtool ABI versioning: current:revision:age
 # See the "Libtool Version-Info" section below for how to update this.
