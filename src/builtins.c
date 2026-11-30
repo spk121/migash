@@ -6129,7 +6129,9 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
             text = printf_process_escapes(arg, stop_output, &len);
         else
         {
-            len = conv == 'c' && *arg ? 1 : strlen(arg);
+            /* %c writes the first byte, a NUL for an empty operand (as dash
+             * and bash do) */
+            len = conv == 'c' ? 1 : strlen(arg);
             text = xstrdup(arg);
         }
         /* Pad and truncate by hand: the text may hold NUL bytes (%b '\\0'),

@@ -68,6 +68,9 @@ $SH -c 'pwd -P >&-' 2>/dev/null; r=$?
 [ "$r" -ne 0 ] && r=nonzero
 assert_eq "nonzero" "$r" "pwd -P fails when standard output is closed"
 
+# printf %c with an empty operand writes a NUL byte, as dash and bash do
+assert_eq '2' "$(printf '%c|' '' | wc -c | tr -d ' ')" "printf %c writes a NUL for an empty operand"
+
 rm -rf "$TW"
 
 finish_tests
