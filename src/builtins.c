@@ -6314,6 +6314,9 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                     break;
                 }
                 default:
+                    /* Unknown escape: unspecified; keep it as written, as
+                     * dash and bash do */
+                    fputc('\\', out);
                     fputc(*f, out);
                     break;
                 }

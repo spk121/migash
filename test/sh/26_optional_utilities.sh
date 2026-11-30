@@ -33,4 +33,8 @@ assert_eq 'x' "$(printf -- '%s\n' x)" "printf discards a leading --"
 assert_eq '--' "$(printf -- --)" "printf -- -- prints --"
 assert_eq '--|a' "$(printf '%s|%s' -- a)" "printf does not discard -- as an argument"
 
+# printf: an unknown escape in the format is kept as written, as in dash and bash
+assert_eq '\q' "$(printf '\q')" "printf keeps an unknown format escape"
+assert_eq '\q' "$(printf '%b' '\q')" "printf %b keeps an unknown escape"
+
 finish_tests
