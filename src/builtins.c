@@ -795,8 +795,9 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
                 print_mode = true;
                 break;
             default:
-                fprintf(stderr, "readonly: -%c: invalid option\n", *p);
-                fprintf(stderr, "readonly: usage: readonly [-p] [name[=value] ...]\n");
+                frame_set_error_printf(frame,
+                                       "readonly: -%c: invalid option; usage: readonly [-p] [name[=value] ...]",
+                                       *p);
                 return 2;
             }
         }
@@ -839,7 +840,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         else if (eq_pos == 0)
         {
             /* =value - invalid */
-            fprintf(stderr, "readonly: '=': not a valid identifier\n");
+            frame_set_error_printf(frame, "readonly: '=': not a valid identifier");
             exit_status = 1;
             continue;
         }
@@ -884,7 +885,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
 
         if (!valid_name)
         {
-            fprintf(stderr, "readonly: '%s': not a valid identifier\n", name_cstr);
+            frame_set_error_printf(frame, "readonly: %s: not a valid identifier", name_cstr);
             string_destroy(&name);
             if (value)
                 string_destroy(&value);
@@ -895,7 +896,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         /* Check if variable is already readonly - can't change value if so */
         if (value && frame_variable_is_readonly(frame, name))
         {
-            fprintf(stderr, "readonly: %s: readonly variable\n", name_cstr);
+            frame_set_error_printf(frame, "readonly: %s: is read only", name_cstr);
             string_destroy(&name);
             string_destroy(&value);
             exit_status = 1;
@@ -908,7 +909,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
             miga_var_status_t set_result = frame_set_variable(frame, name, value);
             if (set_result != MIGA_VAR_STATUS_OK)
             {
-                fprintf(stderr, "readonly: failed to set variable '%s'\n", name_cstr);
+                frame_set_error_printf(frame, "readonly: %s: cannot assign variable", name_cstr);
                 string_destroy(&name);
                 string_destroy(&value);
                 exit_status = 1;
@@ -935,7 +936,8 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
             miga_var_status_t ro_result = frame_set_variable_readonly(frame, name, true);
             if (ro_result != MIGA_VAR_STATUS_OK)
             {
-                fprintf(stderr, "readonly: failed to mark '%s' as readonly\n", name_cstr);
+                frame_set_error_printf(frame, "readonly: %s: cannot make variable readonly",
+                                       name_cstr);
                 exit_status = 1;
             }
         }

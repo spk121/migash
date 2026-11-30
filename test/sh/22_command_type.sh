@@ -170,4 +170,11 @@ assert_eq "" "$result" "unset of a readonly variable ends a non-interactive shel
 result=$($SH -c 'readonly ro_un=1; command unset ro_un 2>/dev/null; echo continued')
 assert_eq "continued" "$result" "through command it does not"
 
+
+# Errors of readonly, a special built-in, end a non-interactive shell
+result=$($SH -c 'readonly 1bad=x; echo continued' 2>/dev/null)
+assert_eq "" "$result" "readonly with an invalid name ends the shell"
+result=$($SH -c 'readonly ro_re=1; readonly ro_re=2; echo continued' 2>/dev/null)
+assert_eq "" "$result" "readonly assigning a readonly variable ends the shell"
+
 finish_tests
