@@ -226,4 +226,9 @@ result=$($SH -c 'trap "echo trapped" USR1; sleep 3 & (sleep 0.3; kill -USR1 $$) 
 assert_eq "trapped
 st=138" "$result" "wait with no operands is interrupted by a trapped signal"
 
+
+# An invalid option to trap is an error of a special built-in
+result=$($SH -c 'trap -Z; echo continued' 2>/dev/null)
+assert_eq "" "$result" "trap with an invalid option ends a non-interactive shell"
+
 finish_tests

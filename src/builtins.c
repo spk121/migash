@@ -1086,8 +1086,10 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 print_traps = true;
                 break;
             default:
-                fprintf(stderr, "trap: -%c: invalid option\n", *p);
-                fprintf(stderr, "trap: usage: trap [-lp] [[arg] signal_spec ...]\n");
+                /* reported through the frame: an error of a special built-in */
+                frame_set_error_printf(frame,
+                                       "trap: -%c: invalid option; usage: trap [action condition ...]",
+                                       *p);
                 return 2;
             }
         }
@@ -1289,7 +1291,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
     /* Process each signal specification */
     if (signal_start >= argc)
     {
-        fprintf(stderr, "trap: usage: trap [-lp] [[arg] signal_spec ...]\n");
+        frame_set_error_printf(frame, "trap: usage: trap [action condition ...]");
         if (action)
             string_destroy(&action);
         return 2;
