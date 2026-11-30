@@ -56,5 +56,5 @@ find %{buildroot} -name '*.la' -delete
 %{_libdir}/pkgconfig/migash.pc
 
 %changelog
-* Mon Nov 30 2026 Mike Gran <mike@lonelycactus.com> - 0.0.1-1
+* Tue Dec 01 2026 Mike Gran <mike@lonelycactus.com> - 0.0.1-1
 - First release

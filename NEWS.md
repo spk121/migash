@@ -1,6 +1,6 @@
 # News
 
-## 0.0.1 — 2026-11-30
+## 0.0.1 — 2026-12-01
 
 The first release of the Miga Shell. It is **pre-alpha**: the API is not
 settled, and the implementation is incomplete and certainly has defects.
