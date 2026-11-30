@@ -7,6 +7,7 @@ pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = migash.pc
 
 EXTRA_DIST = migash.pc.in packaging/migash.spec.in \
+    examples/embed/myshell.c test/embed/embed_shell.c \
     test/sh/run_tests.sh test/sh/test_helpers.sh test/sh/README.md \
     test/sh/expected_failures.txt test/interactive/ptyshell.py \
     test/interactive/sigint_pty.py test/interactive/prompt_pty.py \
@@ -54,7 +55,8 @@ check_PROGRAMS = \
     test_token_ctest \
     test_tokenizer_ctest \
     test_variable_store_ctest \
-    test_xalloc_ctest
+    test_xalloc_ctest \
+    test_embed_builtins_ctest
 
 test_alias_ctest_SOURCES = test/mgsh/test_alias_ctest.c
 test_alias_ctest_CPPFLAGS = $(TEST_CPPFLAGS)
@@ -167,6 +169,13 @@ test_variable_store_ctest_LDADD = $(TEST_LDADD)
 test_xalloc_ctest_SOURCES = test/mgsh/test_xalloc_ctest.c
 test_xalloc_ctest_CPPFLAGS = $(TEST_CPPFLAGS)
 test_xalloc_ctest_LDADD = $(TEST_LDADD)
+
+# The embedding test is a host program: it uses only the public headers and
+# links the installable library, as a program embedding libmigash would.
+test_embed_builtins_ctest_SOURCES = test/embed/test_embed_builtins_ctest.c
+test_embed_builtins_ctest_CPPFLAGS = -I$(top_srcdir)/include -I$(top_builddir)/include \
+    -I$(top_srcdir)/test/ctest
+test_embed_builtins_ctest_LDADD = libctest.la src/libmigash.la
 
 # The unit tests print TAP ("ok" / "not ok") and exit non-zero on failure.
 # The POSIX conformance scripts run under the freshly built shell.
