@@ -1,0 +1,53 @@
+name: Autotools
+
+# The autotools build, which makes the release tarballs and installs.
+# It builds out of tree, so that the top-level GNUmakefile does not take over.
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Autotools - ${{ matrix.configuration }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [posix, iso_c]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config
+
+      - name: Generate the build system
+        run: autoreconf -fi
+
+      - name: Configure
+        run: |
+          mkdir _build
+          cd _build
+          ../configure --enable-configuration=${{ matrix.configuration }}
+
+      - name: Build
+        run: make -C _build -j"$(nproc)"
+
+      - name: Check the version
+        run: _build/src/migash --version
+
+      - name: Run tests
+        run: make -C _build -j"$(nproc)" check || { cat _build/test-suite.log; exit 1; }
+
+      - name: Check the release tarball
+        if: matrix.configuration == 'posix'
+        run: make -C _build -j"$(nproc)" distcheck

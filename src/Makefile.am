@@ -96,13 +96,21 @@ libmigash_internal_la_SOURCES = \
     variable_map.h \
     variable_store.c \
     variable_store.h \
-    xalloc.c
+    xalloc.c \
+    shell.c \
+    shell.h \
+    shell_main.c \
+    exec_frame_policy.h \
+    exec_types_internal.h
 
 # Libtool ABI versioning: current:revision:age
-# See the "Libtool Version-Info" section below for how to update this.
+# For each release: if the library's source changed, increment revision; if
+# its interface changed, increment current and set revision to 0; then if
+# interfaces were added, increment age, and if any were removed or changed,
+# set age to 0. 0.0.1 is the first release: 0:0:0.
 libmigash_la_SOURCES =
 libmigash_la_LIBADD = libmigash_internal.la
-libmigash_la_LDFLAGS = -version-info 1:0:0
+libmigash_la_LDFLAGS = -version-info 0:0:0
 if ENABLE_WIN32_DLL
 libmigash_la_LDFLAGS += -no-undefined
 endif
@@ -119,8 +127,8 @@ libmigash_internal_la_CPPFLAGS += -DMIGA_BUILD_SHARED
 endif
 libmigash_internal_la_CFLAGS = -fvisibility=hidden
 
+# The program is a call of exec_shell_main(), which is in the library
 migash_SOURCES = \
-    main.c \
-    shell.c
+    main.c
 migash_LDADD = libmigash.la
 migash_CPPFLAGS = -I$(top_srcdir)/include -I$(top_builddir) -I$(top_builddir)/include

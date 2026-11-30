@@ -81,7 +81,8 @@ typedef bool (*exec_init_fn_t)(miga_exec_t *executor, void *context);
 
 /**
  * migash's start-up, for a program that is a customised migash: parse ARGV as
- * migash does (options, -c, a script file, standard input, interactive mode),
+ * migash does (options, -c, a script file, standard input, interactive mode,
+ * and --version as the first argument, which prints "migash VERSION"),
  * call INIT (which may be NULL) with CONTEXT, run the shell, and return its
  * exit status. It calls exec_library_init() and exec_library_shutdown()
  * itself. migash's own main() is exec_shell_main(argc, argv, NULL, NULL); with

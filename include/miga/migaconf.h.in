@@ -4,6 +4,9 @@
 
 @CONFIG_DEFINE@
 
+/* The version of the Miga Shell and of libmigash */
+#define MIGA_VERSION "@VERSION@"
+
 /* Arena memory-usage statistics (changes the layout of miga_arena_t) */
 @ARENA_STATS_DEFINE@
 

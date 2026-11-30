@@ -253,6 +253,7 @@ endif()
 # system headers), so it must also be defined on the command line, the way the
 # autotools build defines it in config.h.
 add_compile_definitions(${MIGA_API_MACRO}=1)
+set(VERSION "${PROJECT_VERSION}")   # @VERSION@, as autoconf substitutes it
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/miga/migaconf.h.in
     ${CMAKE_BINARY_DIR}/include/miga/migaconf.h
@@ -518,6 +519,12 @@ foreach(test_src ${MIGASH_UNIT_TEST_SOURCES})
         TIMEOUT 60
     )
 endforeach()
+
+# migash --version prints the project version
+add_test(NAME migash_version COMMAND migash --version)
+set_tests_properties(migash_version PROPERTIES
+    PASS_REGULAR_EXPRESSION "^migash ${PROJECT_VERSION}\n$"
+    TIMEOUT 60)
 
 # Embedding tests: host programs that use only the public header and link
 # against the library, as a program embedding libmigash would.

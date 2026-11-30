@@ -261,8 +261,11 @@ assert_eq "T3
 after=3" "$result" "\$? in the trap is the subshell's status and is kept"
 
 # Signal names in trap are accepted in lower case too, as by kill
-result=$($SH -c "trap 'echo got' usr1; kill -s USR1 \$\$; trap - usr1; trap" 2>&1)
-assert_eq "got" "$result" "trap accepts a lower-case signal name"
+# (only the USR1 line of the listing is checked: signals ignored when the shell
+# started, such as SIGPIPE under some test harnesses, are listed too)
+result=$($SH -c "trap 'echo got' usr1; kill -s USR1 \$\$; trap - usr1; trap | grep USR1 || echo removed" 2>&1)
+assert_eq "got
+removed" "$result" "trap accepts a lower-case signal name"
 
 # return in a trap action returns from the function that was running;
 # break and continue act on the loop that was running (as in dash and bash)

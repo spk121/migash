@@ -26,6 +26,7 @@ BUILD_TYPE ?= Debug
 # Optional features
 ENABLE_SANITIZERS ?= 0
 ENABLE_COVERAGE ?= 0
+ENABLE_ARENA_STATS ?= 0
 
 # Derived flags
 ifeq ($(BUILD_TYPE),Debug)
@@ -125,8 +126,17 @@ CFLAGS += -I $(BUILD_DIR)/include
 
 # Generated configuration header, as produced by configure / CMake
 CONFIG_HEADER := $(BUILD_DIR)/include/miga/migaconf.h
-$(CONFIG_HEADER): include/miga/migaconf.h.in
-	sed 's/@CONFIG_DEFINE@/#define $(API_MACRO) 1/' $< > $@
+ifeq ($(ENABLE_ARENA_STATS),1)
+  ARENA_STATS_DEFINE := \#define MIGA_ARENA_STATS 1
+else
+  ARENA_STATS_DEFINE := /* \#undef MIGA_ARENA_STATS */
+endif
+# The version, from the project() line of CMakeLists.txt
+VERSION := $(shell sed -n 's/^project.migash VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+$(CONFIG_HEADER): include/miga/migaconf.h.in CMakeLists.txt
+	sed -e 's|@CONFIG_DEFINE@|#define $(API_MACRO) 1|' \
+	    -e 's|@ARENA_STATS_DEFINE@|$(ARENA_STATS_DEFINE)|' \
+	    -e 's|@VERSION@|$(VERSION)|' $< > $@
 
 # --------------------------------------------------------------------------
 # Source lists (mirroring the CMake structure)
@@ -183,9 +193,12 @@ src/tokenizer.c \
 src/parse_session.c \
 src/parser.c \
 src/positional_params.c \
+src/shell.c \
+src/shell_main.c \
 src/trap_controller.c
 
-MAIN_SOURCE := src/main.c src/shell.c
+# The program is a call of exec_shell_main(), which is in the library
+MAIN_SOURCE := src/main.c
 
 CTEST_OBJ_SOURCE := test/ctest/ctest.c
 

@@ -2,7 +2,7 @@
 
 ## Index and Table of Contents
 
-This document provides an overview of the sh23 shell command and shell language. This shell aims to be POSIX-compliant with very few extensions.  It provides different feature sets depending on the C library API available at build time: POSIX, UCRT, or a library strictly conforming to ISO C. The POSIX API mode is the most feature-rich, while the ISO C mode is the most limited.
+This document provides an overview of the Miga Shell (migash) and its shell language. This shell aims to be POSIX-compliant with very few extensions.  It provides different feature sets depending on the C library API available at build time: POSIX, UCRT, or a library strictly conforming to ISO C. The POSIX API mode is the most feature-rich, while the ISO C mode is the most limited.
 
 ### Core Language Constructs
 
@@ -76,6 +76,7 @@ This document provides an overview of the sh23 shell command and shell language.
 - [Embedding migash: builtins written in C](embedding-builtins.md)
 
 ### Appendices
+- [Known Issues](known-issues.md)
 - [Symbol Index](symbol-index.md)
 - [Availability Notes](availability.md)
 - [Glossary](glossary.md)

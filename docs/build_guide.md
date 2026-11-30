@@ -29,6 +29,25 @@ This gives you:
 - ✅ Optimized (`-O2`)
 - ✅ No debug info
 
+### Autotools (release tarballs and installing)
+
+A release tarball builds with the usual GNU steps; installing is done this
+way (the CMake build has no install rules):
+
+```bash
+./configure                          # --enable-configuration={posix,ucrt,iso_c}
+make
+make check                           # unit tests, embedding test, shell tests
+make install                         # migash, libmigash, headers, migash.pc
+```
+
+From a git checkout, run `autoreconf -fi` first. `make distcheck` builds the
+tarball and checks that it builds, tests and installs cleanly.
+
+A program embedding libmigash builds against the installed library with
+`pkg-config --cflags --libs migash` (see
+[embedding-builtins.md](embedding-builtins.md)).
+
 ### Portability Testing (ISO C)
 ```bash
 cmake -B build-iso -DAPI_TYPE=ISO_C -DCMAKE_BUILD_TYPE=Debug
@@ -123,86 +142,49 @@ Programs and tests can read the same data through `miga_arena_stats_get()`,
 `miga_arena_stats_foreach_live()` and `miga_arena_stats_print()`, declared in
 `miga/xalloc.h`.
 
-## Understanding Library Layering
+## Library Structure
 
-The project enforces a strict 3-layer architecture:
+All the interpreter's code is compiled once into the library, `libmigash`;
+the `migash` program (`src/main.c`) is only a call of `exec_shell_main()`.
 
-```
-sh23base     (base utilities: strings, memory, logging)
-    ↑
-sh23store    (data structures: AST, variables, jobs)
-    ↑
-sh23logic    (shell logic: parser, executor, builtins)
-    ↑
-sh23interface (convenience interface to all layers)
-```
-
-### Layering Validation
-
-When building shared libraries in POSIX mode, the linker enforces layer boundaries:
-
-```bash
-# This will FAIL if sh23store tries to use symbols from sh23logic:
-cmake -B build -DAPI_TYPE=POSIX -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-# Error: undefined reference to `function_from_wrong_layer`
-```
-
-This validation is **only active** when:
-1. Building shared libraries (Debug mode on Linux)
-2. Using POSIX API (not ISO_C)
-3. On a platform supporting `--no-undefined` (Linux)
-
-### When Layering Validation Is NOT Active
-
-| Scenario | Reason |
-|----------|--------|
-| Release builds | Uses static libraries |
-| macOS builds | No `--no-undefined` support |
-| Windows builds | No `--no-undefined` support |
-| ISO_C mode | Can't use visibility attributes |
-
-**Recommendation:** Do primary development on Linux with POSIX + Debug to catch violations early.
+- **CMake** builds the sources into an object library, then `libmigash` from
+  it. In Debug, coverage and sanitizer builds on Linux in the POSIX
+  configuration, `libmigash` is a shared library linked with
+  `--no-undefined`, so that a symbol the program needs but the library hides
+  is a link error; everywhere else it is static.
+- **Autotools** builds a convenience library, `libmigash_internal.la`, and the
+  installable `libmigash.la` (`libmigash.so.0`) from it.
+- **The GNUmakefile** (Linux and GCC only) builds three static libraries,
+  `libmigabase`, `libmigastore` and `libmigalogic`, and links them as one
+  group.
 
 ## Symbol Visibility
 
-### In Your Code
-
-Include `sh23_visibility.h` and use the macros:
+The library is compiled with hidden visibility (except in the ISO C
+configuration, which cannot rely on visibility attributes). What it exports
+is what the public headers in `include/miga/` declare with `MIGA_API`, from
+`include/miga/api.h`:
 
 ```c
-#include "sh23_visibility.h"
+#include "miga/api.h"
 
-// Public API - exposed to users (in debug builds)
-SH23_API void shell_execute(const char *cmd);
-
-// Internal helper - never exposed
-SH23_INTERNAL void parse_tokens(void);
-
-// Test hook - only exposed when building tests
-SH23_TEST_API void test_reset_state(void);
+MIGA_API int exec_shell_main(int argc, char **argv, exec_init_fn_t init, void *context);
 ```
 
-### What Gets Exported
-
-| Build Mode      | SH23_API    | SH23_INTERNAL | SH23_TEST_API            |
-|-----------------|-------------|---------------|--------------------------|
-| Debug (POSIX)   | ✅ Exported | ❌ Hidden    | ✅ Exported (if IN_CTEST) |
-| Release (POSIX) | ❌ Hidden   | ❌ Hidden    | ❌ Hidden                |
-| ISO_C mode      | ✅ Default  | ✅ Default   | ✅ Default               |
+`MIGA_API` exports a symbol when the library is built shared
+(`MIGA_BUILD_SHARED`), imports it on Windows when a program uses the shared
+library (`MIGA_USE_SHARED`), and is empty for a static library. `MIGA_LOCAL`
+hides a symbol explicitly.
 
 ### Verifying Symbol Export
 
 ```bash
-# Build release
-cmake -B build-release -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release
+# A Debug build on Linux makes the shared library
+cmake -B build-debug -DAPI_TYPE=POSIX -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug
 
-# Check exported symbols (should be minimal)
-nm -D build-release/bin/miga | grep ' T '
-
-# Or with objdump
-objdump -T build-release/bin/miga | grep GLOBAL
+# The exported functions: the public API only
+nm -D --defined-only build-debug/libmigash.so | grep ' T '
 ```
 
 ## Testing
@@ -223,12 +205,13 @@ cd build-debug/test
 
 ### Test Organization
 
-Tests are organized by layer:
-- `SH23BASE_TEST_SOURCES` - Only link against `sh23base`
-- `SH23STORE_TEST_SOURCES` - Link against `sh23store` + `sh23base`
-- `SH23LOGIC_TEST_SOURCES` - Link against full `sh23interface`
-
-This ensures tests respect the layering architecture.
+- **Unit tests** (`test/mgsh/*_ctest.c`) link the library's object files
+  directly, so that they can reach internal functions the library hides.
+- **Embedding tests** (`test/embed/`) are host programs: they use only
+  `libmigash.h` and link the library as an embedding program would.
+- **Shell conformance scripts** (`test/sh/`) run under the built `migash`
+  (`sh test/sh/run_tests.sh path/to/migash`), as do the interactive tests in
+  `test/interactive/`, which drive the shell through a pseudo-terminal.
 
 ## Common Workflows
 
