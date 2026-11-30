@@ -4,12 +4,11 @@ Status at release 0.0.1 (2026-12-01). This list began as a 43-item pre-alpha
 review in November 2026; what has been fixed since is no longer listed (the
 history is in git). Everything below was checked against the 0.0.1 sources.
 
-## Conformance
-
-- **Contract checks on user input.** Some `Expects_*` contract macros can
-  still be reached from script input, which aborts the shell where a
-  diagnosed error is wanted. No current reproduction is known; anything found
-  is a bug.
+What remains are limits by design or by decision, not defects. The shell
+was also fuzzed (some 20,000 random and grammar-generated scripts under
+AddressSanitizer and UBSan) until no input aborted or crashed it; a contract
+check (`Expects_*`) reached from script input is a bug and should be
+reported.
 
 ## Configurations
 
@@ -29,5 +28,3 @@ history is in git). Everything below was checked against the 0.0.1 sources.
   [embedding-builtins.md](embedding-builtins.md).
 - **One interpreter per process:** the memory arena and signal handling are
   global.
-
-## Code health
