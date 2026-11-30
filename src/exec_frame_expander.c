@@ -2155,9 +2155,16 @@ static string_t *expand_text_as_dquoted(miga_frame_t *frame, const string_t *bod
     }
     token_list_destroy(&tokens);
 
+    if (!result && is_heredoc)
+    {
+        /* An unterminated ${, $( or ` in the body: an expansion error that
+         * fails the command, as in bash ("bad substitution") */
+        exec_set_error_printf(frame->executor, "here-document: bad substitution");
+        return NULL;
+    }
     if (!result)
     {
-        log_warn("expand_heredoc: could not lex here-document body; using it unexpanded");
+        log_warn("expand_text_as_dquoted: could not lex the text; using it unexpanded");
         result = string_create_from(body);
     }
     return result;

@@ -249,4 +249,12 @@ assert_eq "continued delimiter
 after" "$result" "a here-document delimiter continued by backslash-newline"
 rm -f "${TMPDIR:-/tmp}/hd_cont_$$.sh"
 
+# An unterminated ${ in a here-document body is an error, not literal text
+result=$($SH -c 'cat <<EOF
+${x
+EOF
+echo "st=$?"' 2>/dev/null)
+case $result in *'${x'*|st=0) r=bad ;; *) r=ok ;; esac
+assert_eq "ok" "$r" "an unterminated \${ in a here-document body is an error"
+
 finish_tests
