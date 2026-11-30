@@ -905,28 +905,45 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             const char *path_env = search_path;
             if (path_env && strchr(cmd_name, '/') == NULL)
             {
-                char *path = xstrdup(path_env);
-                char *saveptr = NULL;
-                char *dir = strtok_r(path, ":", &saveptr);
+                /* Try each PATH entry in turn; an empty entry (PATH=, a
+                 * leading, trailing or doubled ':') is the current
+                 * directory. A file that exists but cannot be executed is
+                 * remembered (status 126) while the search goes on. */
                 string_t *fullpath_str = string_create();
-                while (dir)
+                string_t *unexecutable = NULL;
+                int unexecutable_errno = 0;
+                const char *entry = path_env;
+                for (;;)
                 {
-                    string_set_cstr(fullpath_str, dir);
+                    const char *colon = strchr(entry, ':');
+                    int len = colon ? (int)(colon - entry) : (int)strlen(entry);
+                    string_clear(fullpath_str);
+                    if (len == 0)
+                        string_append_cstr(fullpath_str, ".");
+                    else
+                        string_append_data(fullpath_str, entry, len);
                     string_append_cstr(fullpath_str, "/");
                     string_append_cstr(fullpath_str, cmd_name);
                     execve(string_cstr(fullpath_str), argv, envp);
                     if (errno == ENOEXEC)
                         exec_child_run_script(frame, string_cstr(fullpath_str), argv);
-                    /* Only print if it looks like a real try (not ENOENT on every dir) */
-                    if (errno != ENOENT)
+                    if (errno != ENOENT && errno != ENOTDIR && !unexecutable)
                     {
-                        fprintf(stderr, "%s: %s\n", string_cstr(fullpath_str), strerror(errno));
-                        _exit(126); // 126 = found but cannot execute (permission, format, etc.)
+                        unexecutable = string_create_from(fullpath_str);
+                        unexecutable_errno = errno;
                     }
-                    dir = strtok_r(NULL, ":", &saveptr);
+                    if (!colon)
+                        break;
+                    entry = colon + 1;
                 }
-                string_destroy(&fullpath_str);
-                xfree(path);
+                if (unexecutable)
+                {
+                    fprintf(stderr, "%s: %s\n", string_cstr(unexecutable),
+                            strerror(unexecutable_errno));
+                    _exit(126); // found but cannot execute (permission, format, etc.)
+                }
+                fprintf(stderr, "%s: command not found\n", cmd_name);
+                _exit(127);
             }
             else
             {
