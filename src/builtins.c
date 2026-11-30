@@ -7196,6 +7196,31 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
+/* Assign the result of a miga_*var utility to the variable NAME and report a
+ * failure as the utility NAME_OF_UTILITY. Returns the utility's exit status:
+ * 0, 1 for a readonly variable, 2 for a name that is not a valid identifier. */
+static int miga_assign_var(miga_frame_t *frame, const char *utility, const string_t *name,
+                           const string_t *value)
+{
+    switch (frame_set_persistent_variable(frame, name, value))
+    {
+    case MIGA_VAR_STATUS_OK:
+        return 0;
+    case MIGA_VAR_STATUS_READ_ONLY:
+        fprintf(stderr, "%s: %s: is read only\n", utility, string_cstr(name));
+        return 1;
+    case MIGA_VAR_STATUS_VALUE_TOO_LONG:
+        fprintf(stderr, "%s: %s: value too long\n", utility, string_cstr(name));
+        return 1;
+    case MIGA_VAR_STATUS_NOT_FOUND:
+    case MIGA_VAR_STATUS_EMPTY_NAME:
+    case MIGA_VAR_STATUS_INVALID_NAME:
+    default:
+        fprintf(stderr, "%s: %s: not a valid identifier\n", utility, string_cstr(name));
+        return 2;
+    }
+}
+
 int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
@@ -7222,9 +7247,9 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
     }
 
     string_t *dir = path_dirname(path_arg);
-    frame_set_persistent_variable(frame, varname_arg, dir);
+    int status = miga_assign_var(frame, "miga_dirnamevar", varname_arg, dir);
     string_destroy(&dir);
-    return 0;
+    return status;
 }
 
 /* ============================================================================
@@ -7703,10 +7728,10 @@ int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Assign result to variable */
-    frame_set_persistent_variable(frame, varname_arg, output);
+    int status = miga_assign_var(frame, "miga_printfvar", varname_arg, output);
 
     string_destroy(&output);
-    return 0;
+    return status;
 }
 
 /* ==========================================================================
