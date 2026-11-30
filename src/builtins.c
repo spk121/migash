@@ -1016,7 +1016,15 @@ static void trap_print_callback(int signal_number, const string_t *action, bool 
 {
     FILE *out = context; /* the stream to print on */
 
+    /* A signal with no name (a real-time signal) is listed by its number,
+     * which trap accepts back */
+    char number[16];
     const char *sig_name = frame_trap_number_to_name(signal_number);
+    if (!sig_name || strcmp(sig_name, "INVALID") == 0 || frame_trap_name_is_unsupported(sig_name))
+    {
+        snprintf(number, sizeof number, "%d", signal_number);
+        sig_name = number;
+    }
 
     if (is_ignored)
     {

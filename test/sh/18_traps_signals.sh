@@ -304,4 +304,12 @@ inner
 after
 outer" "$result" "a pipeline command runs only its own EXIT trap"
 
+# Any signal number below NSIG can be trapped, also one with no name in the
+# shell's table (a real-time signal on Linux); it used to abort the shell
+if [ "$(uname -s 2>/dev/null)" = Linux ]; then
+    result=$($SH -c "trap 'echo rt' 34; kill -34 \$\$; echo st=\$?" 2>&1)
+    assert_eq "rt
+st=0" "$result" "a real-time signal can be trapped by number"
+fi
+
 finish_tests
