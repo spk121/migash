@@ -470,4 +470,10 @@ for c in 'true' 'f() { :; }; f'; do
 done
 rm -f "$RG"
 
+# "!" with no command after it is a syntax error (bash accepts it), not a crash
+$SH -c '!' >/dev/null 2>&1
+st=$?
+case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
+assert_eq "ok" "$r" "a lone ! fails without crashing"
+
 finish_tests

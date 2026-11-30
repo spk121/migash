@@ -1046,7 +1046,10 @@ parse_status_t gparse_compound_command(parser_t *parser, gnode_t **out_node)
 
     *out_node = NULL;
     parser_token_info_t info = parser_current_token_info(parser);
-    Expects(info.valid);
+    /* The input can end where a command is still needed (after "!", for
+     * one): more input may complete it */
+    if (!info.valid)
+        return PARSE_INCOMPLETE;
     token_type_t t = token_get_type(info.token);
 
     /* Try promoting TOKEN_WORD to reserved words for compound commands */
