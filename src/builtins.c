@@ -632,17 +632,42 @@ int builtin_export(miga_frame_t *frame, const strlist_t *args)
     Expects_not_null(args);
 
 
-    /* No arguments → print exported variables */
-    if (strlist_size(args) == 1)
+    /* Options: -p (print), and -- */
+    int argc = strlist_size(args);
+    bool print_mode = false;
+    int first_operand = 1;
+    for (; first_operand < argc; first_operand++)
     {
-        /* On non-POSIX/UCRT platforms, we don't have a real environment to export */
+        const char *opt = string_cstr(strlist_at(args, first_operand));
+        if (opt[0] != '-' || opt[1] == '\0')
+            break;
+        if (strcmp(opt, "--") == 0)
+        {
+            first_operand++;
+            break;
+        }
+        for (const char *p = opt + 1; *p; p++)
+        {
+            if (*p != 'p')
+            {
+                fprintf(stderr, "export: -%c: invalid option\n", *p);
+                fprintf(stderr, "export: usage: export [-p] [name[=value] ...]\n");
+                return 2;
+            }
+            print_mode = true;
+        }
+    }
+
+    /* No operands, or -p: print exported variables */
+    if (print_mode || first_operand >= argc)
+    {
         frame_print_exported_variables_in_export_format(frame, builtin_stdout(frame));
         return 0;
     }
 
     int exit_status = 0;
 
-    for (int i = 1; i < strlist_size(args); i++)
+    for (int i = first_operand; i < argc; i++)
     {
         const string_t *arg = strlist_at(args, i);
         if (!arg || string_empty(arg))
