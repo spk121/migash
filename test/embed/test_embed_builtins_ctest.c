@@ -11,6 +11,13 @@
 #include "ctest.h"
 #include "libmigash.h"
 
+/* The null device, for redirections in the commands the tests run */
+#ifdef _WIN32
+#define NULL_DEVICE "NUL"
+#else
+#define NULL_DEVICE "/dev/null"
+#endif
+
 /* ---- Host builtins ------------------------------------------------------ */
 
 static int echo_calls;
@@ -100,8 +107,9 @@ static void run_output(miga_exec_t *ex, const char *command, char *buf, size_t s
     remove(file);
 }
 
-/* An override of cd that runs the migash cd and counts successful calls. */
-static int host_cd(miga_frame_t *frame, strlist_t *args, void *user_data)
+/* An override of basename that runs the migash basename and counts the
+ * successful calls (basename works in every build, unlike cd in ISO C). */
+static int host_basename(miga_frame_t *frame, strlist_t *args, void *user_data)
 {
     int status = exec_call_default_builtin(frame, args);
     if (status == 0)
@@ -243,7 +251,7 @@ CTEST(test_builtin_streams)
     exec_setup_noninteractive(ex);
 
     char cmd[256];
-    snprintf(cmd, sizeof cmd, "greet bob >%s 2>%s; greet >>%s 2>/dev/null", out, err, out);
+    snprintf(cmd, sizeof cmd, "greet bob >%s 2>%s; greet >>%s 2>" NULL_DEVICE, out, err, out);
     miga_exec_result_t r = exec_execute_command_string(ex, cmd);
     CTEST_ASSERT_EQ(ctest, r.exit_code, 0, "greet succeeds");
 
@@ -399,11 +407,15 @@ CTEST(test_disable)
     exec_setup_noninteractive(ex);
 
     CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "dirname"), "setup did not reinstate dirname");
+#ifdef MIGA_POSIX_API
+    /* the name now falls through to the PATH search: a POSIX system has a
+     * dirname utility (Windows has neither it nor /dev/null) */
     miga_exec_result_t res =
         exec_execute_command_string(ex, "case $(command -v dirname) in /*) true;; *) false;; esac");
     CTEST_ASSERT_EQ(ctest, res.exit_code, 0, "dirname is found by the PATH search");
     res = exec_execute_command_string(ex, "dirname /a/b >/dev/null");
     CTEST_ASSERT_EQ(ctest, res.exit_code, 0, "the dirname utility runs");
+#endif
 
     CTEST_ASSERT_EQ(ctest, exec_disable_builtin(ex, "count"), MIGA_BUILTIN_OK, "disabling a host builtin");
     CTEST_ASSERT_EQ(ctest, c.freed, 1, "its user data was freed");
@@ -429,7 +441,7 @@ CTEST(test_restore)
     CTEST_ASSERT_EQ(ctest, exec_restore_builtin(ex, "echo"), MIGA_BUILTIN_OK, "restoring echo");
     CTEST_ASSERT_EQ(ctest, c.freed, 1, "the host echo's user data was freed");
     c.calls = 0;
-    exec_execute_command_string(ex, "echo restored >/dev/null");
+    exec_execute_command_string(ex, "echo restored >" NULL_DEVICE);
     CTEST_ASSERT_EQ(ctest, c.calls, 0, "echo is migash's echo again");
     CTEST_ASSERT_EQ(ctest, exec_restore_builtin(ex, "no_such_builtin"), MIGA_BUILTIN_NOT_FOUND,
                     "nothing to restore");
@@ -494,16 +506,17 @@ CTEST(test_provider_in_type)
 CTEST(test_call_default_builtin)
 {
     counter_t c = {0, 0};
+    char out[128];
     miga_exec_t *ex = exec_create();
-    miga_builtin_def_t d = {.struct_size = sizeof(miga_builtin_def_t), .name = "cd", .fn = host_cd,
+    miga_builtin_def_t d = {.struct_size = sizeof(miga_builtin_def_t), .name = "basename", .fn = host_basename,
                             .user_data = &c, .flags = MIGA_BUILTIN_FLAG_REPLACE};
-    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK, "overriding cd");
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK, "overriding basename");
     exec_setup_noninteractive(ex);
-    miga_exec_result_t r = exec_execute_command_string(ex, "cd / && [ \"$PWD\" = / ]");
-    CTEST_ASSERT_EQ(ctest, r.exit_code, 0, "the wrapped cd changed directory");
+    run_output(ex, "basename /usr/lib/libfoo.so .so", out, sizeof out);
+    CTEST_ASSERT_STR_EQ(ctest, out, "libfoo\n", "the wrapped basename did its work");
     CTEST_ASSERT_EQ(ctest, c.calls, 1, "the wrapper saw the success");
-    r = exec_execute_command_string(ex, "cd /no/such/dir 2>/dev/null");
-    CTEST_ASSERT(ctest, r.exit_code != 0, "the wrapped cd reports a failure");
+    miga_exec_result_t r = exec_execute_command_string(ex, "basename 2>" NULL_DEVICE);
+    CTEST_ASSERT(ctest, r.exit_code != 0, "the wrapped basename reports a usage error");
     CTEST_ASSERT_EQ(ctest, c.calls, 1, "the wrapper saw the failure");
 
     miga_builtin_category_t cat = MIGA_BUILTIN_CATEGORY_NONE;

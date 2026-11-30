@@ -557,7 +557,8 @@ set_tests_properties(embed_shell_init_failure PROPERTIES
 add_executable(myshell examples/embed/myshell.c)
 target_link_libraries(myshell PRIVATE migash_lib)
 set_target_properties(myshell PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/examples)
-if(UNIX)
+# The example's cd wrapper needs a working cd (not in the ISO C build)
+if(UNIX AND API_TYPE STREQUAL "POSIX")
     add_test(NAME example_myshell
         COMMAND myshell -c "counter add 5; counter add 2; counter; counter reset; counter; cd / && echo dir=$MYSHELL_LASTDIR; type counter cd; type miga_cat 2>/dev/null || echo miga_cat-disabled; counter oops 2>/dev/null || echo usage-st=$?")
     set_tests_properties(example_myshell PROPERTIES
