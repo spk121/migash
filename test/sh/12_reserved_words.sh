@@ -255,4 +255,17 @@ result=$($SH -c 'break; echo after-break; continue; echo after-continue' 2>/dev/
 assert_eq "after-break
 after-continue" "$result" "break and continue outside a loop do not end the script"
 
+# A reserved word is recognized right after the word that ends a compound
+# command, so nested compound commands can close back to back
+result=$({ { echo a; } }; if true; then { echo b; } fi; for i in c; do { echo $i; } done
+case d in d) { echo d; } esac; f() { { echo e; } }; f)
+assert_eq "a
+b
+c
+d
+e" "$result" "a reserved word may follow }, fi, done or esac"
+result=$({ if true; then echo f; fi }; { while false; do :; done }; { case x in x) echo g;; esac })
+assert_eq "f
+g" "$result" "} may follow fi, done or esac"
+
 finish_tests

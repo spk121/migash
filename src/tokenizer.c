@@ -393,6 +393,12 @@ void tokenizer_update_command_position(tokenizer_t *tok, const token_t *token)
     case TOKEN_FOR:
     case TOKEN_CASE:
     case TOKEN_LBRACE:
+    /* After the word that ends a compound command, a reserved word may
+     * follow: the end of an enclosing one ({ { :; } }, then { :; } fi) */
+    case TOKEN_RBRACE:
+    case TOKEN_FI:
+    case TOKEN_DONE:
+    case TOKEN_ESAC:
         tok->at_command_position = true;
         tok->in_cmd_prefix = false;
         // Clear expanded aliases - we're starting a new command
