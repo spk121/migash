@@ -2274,8 +2274,15 @@ exec_frame_execute_result_t exec_frame_execute_iteration_loop(miga_frame_t *fram
     {
         const string_t *word = strlist_at(params->iteration_words, i);
 
-        // Set loop variable
-        frame_set_variable(frame, params->loop_var_name, word);
+        // Set loop variable; failing to (it is readonly) is a shell error
+        if (frame_set_variable(frame, params->loop_var_name, word) != MIGA_VAR_STATUS_OK)
+        {
+            frame_set_error_printf(frame, "%s: is read only", string_cstr(params->loop_var_name));
+            result.status = MIGA_EXEC_STATUS_ERROR;
+            result.has_exit_status = true;
+            result.exit_status = 2;
+            return result;
+        }
 
         // Execute body
         exec_frame_execute_result_t body_result;

@@ -243,4 +243,10 @@ f() { eval "return 3"; echo no; }
 result=$(f; echo $?)
 assert_eq "3" "$result" "eval return returns from the function"
 
+
+# A for loop cannot assign a readonly variable
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'readonly ro=1; for ro in a; do echo body; done; echo continued' 2>/dev/null)
+assert_eq "" "$result" "for over a readonly variable is a shell error"
+
 finish_tests
