@@ -453,6 +453,12 @@ static void exec_child_run_script(miga_frame_t *frame, const char *path, char *c
 int exec_command_replace(miga_frame_t *frame, const char *cmd_name, char *const argv[],
                          char *const *envp, const char *search_path)
 {
+    /* PATH unset: the search is implementation-defined (XCU 2.9.1.4); use
+     * the same default path as command -v and type, so that what they report
+     * is what runs */
+    char default_path_buf[1024];
+    if (!search_path)
+        search_path = lib_default_path(default_path_buf, sizeof default_path_buf);
     if (search_path)
         setenv("PATH", search_path, 1);
 #if defined(HAVE_EXECVPE)
