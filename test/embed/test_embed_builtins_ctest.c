@@ -332,6 +332,74 @@ CTEST(test_define_table)
     exec_destroy(&ex);
 }
 
+/* A disabled regular builtin falls through to the PATH search; special
+ * builtins and names that are not builtins cannot be disabled. */
+CTEST(test_disable)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    CTEST_ASSERT_EQ(ctest, exec_disable_builtin(ex, "dirname"), MIGA_BUILTIN_OK, "disabling dirname before setup");
+    CTEST_ASSERT_EQ(ctest, exec_disable_builtin(ex, "exit"), MIGA_BUILTIN_SPECIAL, "exit cannot be disabled");
+    CTEST_ASSERT_EQ(ctest, exec_disable_builtin(ex, "no_such_builtin"), MIGA_BUILTIN_NOT_FOUND,
+                    "a name that is not a builtin cannot be disabled");
+    miga_builtin_def_t d = count_def("count", &c, 0);
+    exec_define_builtin(ex, &d);
+    exec_setup_noninteractive(ex);
+
+    CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "dirname"), "setup did not reinstate dirname");
+    miga_exec_result_t res =
+        exec_execute_command_string(ex, "case $(command -v dirname) in /*) true;; *) false;; esac");
+    CTEST_ASSERT_EQ(ctest, res.exit_code, 0, "dirname is found by the PATH search");
+    res = exec_execute_command_string(ex, "dirname /a/b >/dev/null");
+    CTEST_ASSERT_EQ(ctest, res.exit_code, 0, "the dirname utility runs");
+
+    CTEST_ASSERT_EQ(ctest, exec_disable_builtin(ex, "count"), MIGA_BUILTIN_OK, "disabling a host builtin");
+    CTEST_ASSERT_EQ(ctest, c.freed, 1, "its user data was freed");
+    CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "count"), "count is no longer a builtin");
+    d = count_def("count", &c, 0);
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK,
+                    "a disabled name can be defined without REPLACE");
+    exec_destroy(&ex);
+}
+
+/* Restoring brings back the migash builtin after a disable or an override. */
+CTEST(test_restore)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    exec_disable_builtin(ex, "basename");
+    miga_builtin_def_t d = count_def("echo", &c, MIGA_BUILTIN_FLAG_REPLACE);
+    exec_define_builtin(ex, &d);
+    exec_setup_noninteractive(ex);
+
+    CTEST_ASSERT_EQ(ctest, exec_restore_builtin(ex, "basename"), MIGA_BUILTIN_OK, "restoring basename");
+    CTEST_ASSERT(ctest, exec_has_builtin_cstr(ex, "basename"), "basename is a builtin again");
+    CTEST_ASSERT_EQ(ctest, exec_restore_builtin(ex, "echo"), MIGA_BUILTIN_OK, "restoring echo");
+    CTEST_ASSERT_EQ(ctest, c.freed, 1, "the host echo's user data was freed");
+    c.calls = 0;
+    exec_execute_command_string(ex, "echo restored >/dev/null");
+    CTEST_ASSERT_EQ(ctest, c.calls, 0, "echo is migash's echo again");
+    CTEST_ASSERT_EQ(ctest, exec_restore_builtin(ex, "no_such_builtin"), MIGA_BUILTIN_NOT_FOUND,
+                    "nothing to restore");
+    CTEST_ASSERT_EQ(ctest, exec_restore_builtin(ex, "trap"), MIGA_BUILTIN_SPECIAL, "trap cannot be restored");
+    exec_destroy(&ex);
+}
+
+/* nobuiltins keeps the POSIX special builtins and drops the regular ones. */
+CTEST(test_nobuiltins_keeps_specials)
+{
+    miga_exec_t *ex = exec_create();
+    exec_set_flag_nobuiltins(ex, true);
+    exec_setup_noninteractive(ex);
+    CTEST_ASSERT(ctest, exec_has_builtin_cstr(ex, "exit"), "exit is a builtin");
+    CTEST_ASSERT(ctest, exec_has_builtin_cstr(ex, "set"), "set is a builtin");
+    CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "cd"), "cd is not a builtin");
+    CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "miga_cat"), "miga_cat is not a builtin");
+    miga_exec_result_t r = exec_execute_command_string(ex, "set -- a b; shift; exit $#");
+    CTEST_ASSERT_EQ(ctest, r.exit_code, 1, "the special builtins work");
+    exec_destroy(&ex);
+}
+
 int main(void)
 {
     miga_arena_init();
@@ -348,6 +416,9 @@ int main(void)
         CTEST_ENTRY(test_define_override_needs_replace),
         CTEST_ENTRY(test_define_refused),
         CTEST_ENTRY(test_define_table),
+        CTEST_ENTRY(test_disable),
+        CTEST_ENTRY(test_restore),
+        CTEST_ENTRY(test_nobuiltins_keeps_specials),
         NULL,
     };
     int result = ctest_run_suite(suite);

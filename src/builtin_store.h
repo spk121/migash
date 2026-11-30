@@ -138,6 +138,10 @@ bool builtin_store_define(builtin_store_t *store, const char *name, const builti
  * store is next changed. */
 const builtin_entry_t *builtin_store_find(const builtin_store_t *store, const char *name);
 
+/* Make NAME not a builtin: replace (and release) any definition with a
+ * disabled marker, which setup leaves alone. */
+bool builtin_store_disable(builtin_store_t *store, const char *name);
+
 /* True when the store has any entry for NAME, a disabled marker included. */
 bool builtin_store_has_entry(const builtin_store_t *store, const char *name);
 
@@ -248,7 +252,8 @@ const builtin_default_t *builtin_default_find(const char *name);
 bool builtin_is_special_name(const char *name);
 
 /* Install the migash builtins into STORE, leaving alone any name that is
- * already there (a builtin the host defined before setup). */
-bool builtins_init_default(builtin_store_t *store);
+ * already there (a builtin the host defined or disabled before setup). With
+ * SPECIALS_ONLY, only the POSIX special builtins. */
+bool builtins_init_default(builtin_store_t *store, bool specials_only);
 
 #endif /* BUILTIN_STORE_H */

@@ -324,6 +324,29 @@ bool builtin_store_has(const builtin_store_t *store, const char *name)
     return store->entries[slot].state == BUILTIN_SLOT_OCCUPIED && !store->entries[slot].disabled;
 }
 
+/* Stands in for a function while a disabled marker is being made; never run. */
+static int disabled_placeholder(miga_frame_t *frame, strlist_t *args)
+{
+    (void)frame;
+    (void)args;
+    return EXEC_EXIT_NOT_FOUND;
+}
+
+bool builtin_store_disable(builtin_store_t *store, const char *name)
+{
+    if (!store || !name)
+        return false;
+    /* define a placeholder, then turn it into a marker */
+    builtin_impl_t impl = {.fn = disabled_placeholder, .category = MIGA_BUILTIN_CATEGORY_REGULAR};
+    if (!builtin_store_define(store, name, &impl))
+        return false;
+    uint32_t hash = fnv1a_hash(name);
+    builtin_entry_t *e = &store->entries[find_slot(store->entries, store->capacity, name, hash)];
+    e->fn = NULL;
+    e->disabled = true;
+    return true;
+}
+
 bool builtin_store_has_entry(const builtin_store_t *store, const char *name)
 {
     if (!store || !name)
@@ -533,7 +556,7 @@ bool builtin_is_special_name(const char *name)
     return d && d->category == MIGA_BUILTIN_CATEGORY_SPECIAL;
 }
 
-bool builtins_init_default(builtin_store_t *store)
+bool builtins_init_default(builtin_store_t *store, bool specials_only)
 {
     if (!store)
         return false;
@@ -542,8 +565,10 @@ bool builtins_init_default(builtin_store_t *store)
     for (size_t i = 0; i < sizeof builtin_defaults / sizeof builtin_defaults[0]; i++)
     {
         const builtin_default_t *d = &builtin_defaults[i];
-        /* a builtin the host defined before setup keeps its definition */
-        if (builtin_store_has(store, d->name))
+        /* a builtin the host defined or disabled before setup stays so */
+        if (builtin_store_has_entry(store, d->name))
+            continue;
+        if (specials_only && d->category != MIGA_BUILTIN_CATEGORY_SPECIAL)
             continue;
         ok = builtin_store_set(store, d->name, d->fn, d->category) && ok;
     }

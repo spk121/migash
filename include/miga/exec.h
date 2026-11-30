@@ -205,9 +205,9 @@ MIGA_API bool exec_get_inhibit_rc_files(const miga_exec_t *executor);
 MIGA_API bool exec_set_inhibit_rc_files(miga_exec_t *executor, bool inhibit);
 
 /**
- * When set, exec_setup_core() will not register the default builtin
- * commands.  The caller is responsible for registering any builtins
- * it needs via exec_register_builtin() before execution begins.
+ * When set, setup installs only the POSIX special builtins, not the regular
+ * migash builtins. The caller defines any regular builtins it needs (see
+ * exec_define_builtin()).
  *
  * Must be called before the top frame is initialized.
  */
@@ -329,6 +329,29 @@ MIGA_API miga_builtin_status_t exec_define_builtin(miga_exec_t *executor,
 MIGA_API miga_builtin_status_t exec_define_builtins(miga_exec_t *executor,
                                                     const miga_builtin_def_t *defs, size_t count,
                                                     size_t *failed_index);
+
+/**
+ * Make the regular builtin NAME not a builtin: a command NAME then runs a
+ * shell function or a utility found by the PATH search. Works before setup
+ * too (setup does not reinstate a migash builtin that was disabled).
+ *
+ * @return MIGA_BUILTIN_OK; MIGA_BUILTIN_SPECIAL for a POSIX special builtin;
+ *         MIGA_BUILTIN_NOT_FOUND if NAME is not a builtin;
+ *         MIGA_BUILTIN_INVALID_NAME, MIGA_BUILTIN_RESERVED_WORD or
+ *         MIGA_BUILTIN_NO_MEMORY.
+ */
+MIGA_API miga_builtin_status_t exec_disable_builtin(miga_exec_t *executor, const char *name);
+
+/**
+ * Undo a definition or a disable of NAME: it is the migash builtin again if
+ * migash has one (and nobuiltins is not set), and otherwise not a builtin.
+ *
+ * @return MIGA_BUILTIN_OK; MIGA_BUILTIN_SPECIAL for a POSIX special builtin;
+ *         MIGA_BUILTIN_NOT_FOUND if there was nothing to restore;
+ *         MIGA_BUILTIN_INVALID_NAME, MIGA_BUILTIN_RESERVED_WORD or
+ *         MIGA_BUILTIN_NO_MEMORY.
+ */
+MIGA_API miga_builtin_status_t exec_restore_builtin(miga_exec_t *executor, const char *name);
 
 /**
  * Unregister a previously registered regular builtin command.

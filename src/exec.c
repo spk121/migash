@@ -937,6 +937,49 @@ miga_builtin_status_t exec_define_builtins(miga_exec_t *executor, const miga_bui
     return MIGA_BUILTIN_OK;
 }
 
+miga_builtin_status_t exec_disable_builtin(miga_exec_t *executor, const char *name)
+{
+    Expects_not_null(executor);
+
+    miga_builtin_status_t st = check_builtin_name(name);
+    if (st != MIGA_BUILTIN_OK)
+        return st;
+    if (!builtin_name_taken(executor, name))
+        return MIGA_BUILTIN_NOT_FOUND;
+    if (!executor->builtins)
+    {
+        executor->builtins = builtin_store_create();
+        if (!executor->builtins)
+            return MIGA_BUILTIN_NO_MEMORY;
+    }
+    return builtin_store_disable(executor->builtins, name) ? MIGA_BUILTIN_OK : MIGA_BUILTIN_NO_MEMORY;
+}
+
+miga_builtin_status_t exec_restore_builtin(miga_exec_t *executor, const char *name)
+{
+    Expects_not_null(executor);
+
+    miga_builtin_status_t st = check_builtin_name(name);
+    if (st != MIGA_BUILTIN_OK)
+        return st;
+    const builtin_default_t *d = executor->nobuiltins ? NULL : builtin_default_find(name);
+    bool had_entry = executor->builtins && builtin_store_has_entry(executor->builtins, name);
+    if (!had_entry && !d)
+        return MIGA_BUILTIN_NOT_FOUND;
+    if (had_entry)
+        builtin_store_remove(executor->builtins, name);
+    if (d)
+    {
+        /* the migash builtin again (before setup this is what setup would
+         * install anyway) */
+        if (!executor->builtins)
+            executor->builtins = builtin_store_create();
+        if (!executor->builtins || !builtin_store_set(executor->builtins, d->name, d->fn, d->category))
+            return MIGA_BUILTIN_NO_MEMORY;
+    }
+    return MIGA_BUILTIN_OK;
+}
+
 bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_builtin_fn_t fn,
                                 miga_builtin_category_t category)
 {
@@ -1135,10 +1178,9 @@ static miga_exec_status_t exec_setup_core(miga_exec_t *e, bool interactive)
 
     /* Register the default set of builtin commands unless suppressed. A
      * builtin the host registered before setup keeps its definition. */
-    if (!e->nobuiltins)
-    {
-        builtins_init_default(e->builtins);
-    }
+    /* nobuiltins: only the POSIX special builtins, without which the shell
+     * would not be a POSIX shell */
+    builtins_init_default(e->builtins, e->nobuiltins);
 
     // e->env_vars is only used for debugging and for keeping a permanent record of the
     // initial environment variables.
