@@ -291,4 +291,18 @@ line"; out=$(set | awk "/^sv_nl=/{p=1} p{print} p&&/line/{exit}"); unset sv_nl; 
 assert_eq "[multi
 line]" "$result" "set output of a value with a newline reads back unchanged"
 
+# set -e: a compound command other than a subshell whose status comes from a
+# command run while set -e was ignored does not make the shell exit; a
+# subshell or a function call with such a status does
+SH="${TEST_SHELL:-sh}"
+for c in '{ false && :; }' 'if true; then false && :; fi' 'for i in a; do false && :; done' \
+         'case x in x) false && :;; esac' 'true && { false && :; }' '{ ! true; }'; do
+    result=$($SH -c "set -e; $c; echo reached" 2>/dev/null)
+    assert_eq "reached" "$result" "set -e does not exit after: $c"
+done
+for c in '(false && :)' 'f() { false && :; }; f' '{ false && :; false; }'; do
+    result=$($SH -c "set -e; $c; echo reached" 2>/dev/null)
+    assert_eq "" "$result" "set -e exits after: $c"
+done
+
 finish_tests

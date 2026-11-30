@@ -79,6 +79,7 @@ exec_frame_execute_result_t exec_frame_execute_compound_list(miga_frame_t *frame
                                                              const ast_node_t *list);
 exec_frame_execute_result_t exec_frame_execute_and_or_list(miga_frame_t *frame, ast_node_t *list);
 exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast_node_t *list);
+static void apply_errexit_to_compound(miga_frame_t *frame, exec_frame_execute_result_t *result);
 exec_frame_execute_result_t exec_frame_execute_simple_command(miga_frame_t *frame,
                                                               ast_node_t *node);
 
@@ -1026,6 +1027,9 @@ static exec_frame_execute_result_t exec_frame_execute_condition_loop(miga_frame_
      };
      exec_frame_execute_result_t result = exec_in_frame(parent, EXEC_FRAME_SUBSHELL, &params);
      run_traps_after_command(parent, &result);
+     /* a subshell's failure is subject to set -e even when it came from a
+      * command run while set -e was ignored inside it */
+     parent->executor->status_from_errexit_ignored = parent->executor->errexit_ignore_depth > 0;
      return result;
  }
 
@@ -1729,7 +1733,7 @@ exec_frame_execute_result_t exec_frame_execute_compound_list(miga_frame_t *frame
         // been checked by exec_frame_execute_simple_command().
         if (sep != CMD_EXEC_BACKGROUND && cmd->type != AST_AND_OR_LIST &&
             cmd->type != AST_PIPELINE)
-            exec_frame_apply_errexit(frame, &cmd_result);
+            apply_errexit_to_compound(frame, &cmd_result);
 
         // break / continue / return / exit: stop executing this list and let
         // the enclosing loop, function or shell handle it.
@@ -1823,7 +1827,7 @@ exec_frame_execute_result_t exec_frame_execute_and_or_list(miga_frame_t *frame, 
         exec_frame_execute_result_t right_result = exec_frame_execute_dispatch(frame, right);
         /* The last command of an and-or list is subject to set -e; a compound
          * command there (true && (exit 3)) is checked here. */
-        exec_frame_apply_errexit(frame, &right_result);
+        apply_errexit_to_compound(frame, &right_result);
 
         if (right_result.status != MIGA_EXEC_STATUS_OK)
         {
@@ -1896,9 +1900,20 @@ exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast
         exec_frame_execute_pipeline_group(frame, commands, is_negated);
     run_traps_after_command(frame, &result);
     if (is_negated)
+    {
         frame->executor->errexit_ignore_depth--;
+        /* a ! pipeline's status is never subject to set -e */
+        frame->executor->status_from_errexit_ignored = true;
+    }
     else
-        exec_frame_apply_errexit(frame, &result); /* status of the last command */
+    {
+        /* A pipeline of several commands has the status of its last command,
+         * run (in a child) in this context; a single command has set the
+         * flag itself (a compound command as the flag of its last command) */
+        if (ast_node_list_size(commands) > 1)
+            frame->executor->status_from_errexit_ignored = frame->executor->errexit_ignore_depth > 0;
+        apply_errexit_to_compound(frame, &result); /* status of the last command */
+    }
 
     return result;
 }
@@ -1921,6 +1936,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command(miga_frame_t *fram
 
     run_traps_after_command(frame, &result);
 
+    frame->executor->status_from_errexit_ignored = frame->executor->errexit_ignore_depth > 0;
     exec_frame_apply_errexit(frame, &result);
 
     /* Interactive SIGINT during the command: the terminal has already ended
@@ -1935,6 +1951,19 @@ exec_frame_execute_result_t exec_frame_execute_simple_command(miga_frame_t *fram
         result.exit_status = 128 + SIGINT;
     }
     return result;
+}
+
+/* set -e for a compound command: as exec_frame_apply_errexit(), except that a
+ * compound command other than a subshell whose status is that of a command
+ * run while set -e was ignored ("{ false && :; }", "if c; then false || false;
+ * fi") does not make the shell exit (XCU 2.14 "set -e"). A simple command has
+ * already been checked by exec_frame_execute_simple_command(). */
+static void apply_errexit_to_compound(miga_frame_t *frame, exec_frame_execute_result_t *result)
+{
+    if (result->has_exit_status && result->exit_status != 0 &&
+        frame->executor->status_from_errexit_ignored)
+        return;
+    exec_frame_apply_errexit(frame, result);
 }
 
 /* set -e (XCU 2.14 "set"): a command that fails in a context where errexit is

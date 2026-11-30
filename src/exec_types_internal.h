@@ -210,6 +210,11 @@ struct miga_exec_t
      * ignored (if/while/until conditions, the left side of && and ||, a
      * pipeline beginning with !). */
     int errexit_ignore_depth;
+    /* True when the last exit status came from a command run while set -e
+     * was ignored (the left side of && or ||, a ! pipeline, a condition). A
+     * compound command (other than a subshell) whose status came from such a
+     * command is not subject to set -e either (XCU 2.14 "set -e"). */
+    bool status_from_errexit_ignored;
     /* An expansion failed in a way that must stop the command (set -u on an
      * unset parameter, ${var:?word}). Set by the expander, consumed by the
      * simple-command executor. */
