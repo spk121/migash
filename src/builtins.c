@@ -2097,17 +2097,48 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
 
 #ifdef MIGA_POSIX_API
 /* ============================================================================
- * ulimit - file size limit (XCU ulimit)
+ * ulimit - Set or report resource limits (POSIX.1-2024)
  *
- *   ulimit [-f] [blocks]
+ *   ulimit [-H|-S] -a
+ *   ulimit [-H|-S] [-c|-d|-f|-n|-s|-t|-v] [newlimit]
  *
- * POSIX defines only -f, the maximum size of files the shell and its children
- * may write, in 512-byte blocks; it is the default. Without a value the limit
- * is printed ("unlimited" or the number of blocks); with a value (a number or
- * "unlimited") both the soft and the hard limit are set. Status 1 for a
- * value the system refuses, 2 for a usage error.
+ * -c core file size and -f file size are in 512-byte blocks, -d data, -s
+ * stack and -v address space in 1024-byte units, -n is the number of open
+ * files and -t CPU seconds; -f is the default. -H and -S select the hard or
+ * soft limit; setting a limit with neither sets both, and reporting reports
+ * the soft limit. newlimit is a number or "unlimited". Status 1 for a value
+ * the system refuses, 2 for a usage error.
  * ============================================================================
  */
+typedef struct
+{
+    char option;
+    int resource;
+    rlim_t unit;
+    const char *description;
+} ulimit_resource_t;
+
+static const ulimit_resource_t ulimit_resources[] = {
+    {'c', RLIMIT_CORE, 512, "core file size (blocks)"},
+    {'d', RLIMIT_DATA, 1024, "data segment size (kbytes)"},
+    {'f', RLIMIT_FSIZE, 512, "file size (blocks)"},
+    {'n', RLIMIT_NOFILE, 1, "open files"},
+    {'s', RLIMIT_STACK, 1024, "stack size (kbytes)"},
+    {'t', RLIMIT_CPU, 1, "cpu time (seconds)"},
+#ifdef RLIMIT_AS
+    {'v', RLIMIT_AS, 1024, "virtual memory (kbytes)"},
+#endif
+};
+#define ULIMIT_NRESOURCES (sizeof ulimit_resources / sizeof ulimit_resources[0])
+
+static void ulimit_print_value(FILE *out, rlim_t value, rlim_t unit)
+{
+    if (value == RLIM_INFINITY)
+        fputs("unlimited\n", out);
+    else
+        fprintf(out, "%llu\n", (unsigned long long)(value / unit));
+}
+
 int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
@@ -2115,7 +2146,9 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
     FILE *out = builtin_stdout(frame);
 
     int argc = strlist_size(args);
-    int first = 1;
+    int first = argc;
+    bool hard = false, soft = false, all = false;
+    const ulimit_resource_t *res = NULL;
     for (int i = 1; i < argc; i++)
     {
         const char *arg = string_cstr(strlist_at(args, i));
@@ -2131,33 +2164,60 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
         }
         for (const char *p = arg + 1; *p; p++)
         {
-            if (*p != 'f')
+            if (*p == 'H')
+                hard = true;
+            else if (*p == 'S')
+                soft = true;
+            else if (*p == 'a')
+                all = true;
+            else
             {
-                fprintf(stderr, "ulimit: -%c: invalid option\n", *p);
-                fprintf(stderr, "ulimit: usage: ulimit [-f] [blocks]\n");
-                return 2;
+                const ulimit_resource_t *found = NULL;
+                for (size_t r = 0; r < ULIMIT_NRESOURCES; r++)
+                    if (ulimit_resources[r].option == *p)
+                        found = &ulimit_resources[r];
+                if (!found)
+                {
+                    fprintf(stderr, "ulimit: -%c: invalid option\n", *p);
+                    fprintf(stderr, "ulimit: usage: ulimit [-H|-S] [-a|-c|-d|-f|-n|-s|-t|-v] "
+                                    "[newlimit]\n");
+                    return 2;
+                }
+                res = found;
             }
         }
-        first = i + 1;
     }
-    if (first + 1 < argc)
+    if (first + 1 < argc || (all && first < argc))
     {
         fprintf(stderr, "ulimit: too many arguments\n");
         return 2;
     }
 
     struct rlimit rl;
+    if (all)
+    {
+        for (size_t r = 0; r < ULIMIT_NRESOURCES; r++)
+        {
+            if (getrlimit(ulimit_resources[r].resource, &rl) != 0)
+                continue;
+            fprintf(out, "-%c: %-28s ", ulimit_resources[r].option,
+                    ulimit_resources[r].description);
+            ulimit_print_value(out, hard ? rl.rlim_max : rl.rlim_cur, ulimit_resources[r].unit);
+        }
+        return 0;
+    }
+
+    if (!res)
+        res = &ulimit_resources[2]; /* -f */
+    if (getrlimit(res->resource, &rl) != 0)
+    {
+        fprintf(stderr, "ulimit: %s\n", strerror(errno));
+        return 1;
+    }
+
     if (first >= argc)
     {
-        if (getrlimit(RLIMIT_FSIZE, &rl) != 0)
-        {
-            fprintf(stderr, "ulimit: %s\n", strerror(errno));
-            return 1;
-        }
-        if (rl.rlim_cur == RLIM_INFINITY)
-            fputs("unlimited\n", out);
-        else
-            fprintf(out, "%llu\n", (unsigned long long)(rl.rlim_cur / 512));
+        ulimit_print_value(out, hard ? rl.rlim_max : rl.rlim_cur, res->unit);
         return 0;
     }
 
@@ -2169,17 +2229,20 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
     {
         char *end = NULL;
         errno = 0;
-        unsigned long long blocks = strtoull(value, &end, 10);
+        unsigned long long n = strtoull(value, &end, 10);
         if (*value == '\0' || *end != '\0' || errno != 0 || *value == '-')
         {
             fprintf(stderr, "ulimit: %s: invalid number\n", value);
             return 2;
         }
-        limit = (rlim_t)blocks * 512;
+        limit = (rlim_t)n * res->unit;
     }
-    rl.rlim_cur = limit;
-    rl.rlim_max = limit;
-    if (setrlimit(RLIMIT_FSIZE, &rl) != 0)
+    /* With neither -H nor -S both limits are set */
+    if (hard || !soft)
+        rl.rlim_max = limit;
+    if (soft || !hard)
+        rl.rlim_cur = limit;
+    if (setrlimit(res->resource, &rl) != 0)
     {
         fprintf(stderr, "ulimit: %s\n", strerror(errno));
         return 1;
