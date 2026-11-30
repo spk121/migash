@@ -322,4 +322,17 @@ assert_eq "after" "$(echo after)" "output works again afterwards"
 result=$($SH -c 'x=$(echo err >&2) 2>&1' 2>/dev/null)
 assert_eq "err" "$result" "a command substitution in an assignment sees the redirection"
 
+
+# -----------------------------
+# Colon-separated search paths: CDPATH and the PATH search of .
+# -----------------------------
+sp_dir="$TMPDIR/migash_search_$$"
+mkdir -p "$sp_dir/target" "$sp_dir/bin"
+printf 'echo sourced\n' > "$sp_dir/bin/sp_dot.sh"
+result=$(cd / && CDPATH=":$sp_dir" && cd target >/dev/null && pwd)
+assert_eq "$sp_dir/target" "$result" "CDPATH with several entries"
+result=$($SH -c "PATH=/usr/bin:$sp_dir/bin:/bin; . sp_dot.sh")
+assert_eq "sourced" "$result" ". finds a file in a later PATH directory"
+rm -rf "$sp_dir"
+
 finish_tests
