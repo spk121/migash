@@ -6418,7 +6418,7 @@ static const char *test_arg(test_parser_t *p, int i)
 
 static bool test_is_unary_op(const char *s)
 {
-    return s[0] == '-' && s[1] != '\0' && s[2] == '\0' && strchr("bcdefghLprsSuwxznt", s[1]) != NULL;
+    return s[0] == '-' && s[1] != '\0' && s[2] == '\0' && strchr("bcdefghkLprsSuwxznt", s[1]) != NULL;
 }
 
 static bool test_is_binary_op(const char *s)
@@ -6492,6 +6492,8 @@ static bool test_unary(test_parser_t *p, const char *op, const char *arg)
         return stat(arg, &st) == 0 && (st.st_mode & S_ISGID);
     case 'u':
         return stat(arg, &st) == 0 && (st.st_mode & S_ISUID);
+    case 'k': /* sticky bit: not in POSIX test, but in every shell's */
+        return stat(arg, &st) == 0 && (st.st_mode & S_ISVTX);
     case 's':
         return stat(arg, &st) == 0 && st.st_size > 0;
     case 'r':
@@ -6515,7 +6517,7 @@ static bool test_unary(test_parser_t *p, const char *op, const char *arg)
         return _access(arg, 2) == 0;
     case 'x':
         return _access(arg, 0) == 0;
-    case 'b': case 'c': case 'p': case 'S': case 'h': case 'L': case 'g': case 'u':
+    case 'b': case 'c': case 'p': case 'S': case 'h': case 'L': case 'g': case 'u': case 'k':
         return false;
 #else
     case 'e': case 'f': case 'r': {
@@ -6524,7 +6526,7 @@ static bool test_unary(test_parser_t *p, const char *op, const char *arg)
         return false;
     }
     case 'd': case 'b': case 'c': case 'p': case 'S': case 'h': case 'L':
-    case 'g': case 'u': case 's': case 'w': case 'x':
+    case 'g': case 'u': case 'k': case 's': case 'w': case 'x':
         return false;
 #endif
     default:

@@ -42,4 +42,14 @@ assert_eq '3' "$(printf '%b' 'a\0b' | wc -c | tr -d ' ')" "printf %b writes a NU
 assert_eq '5' "$(printf '[%3b]' '\0' | wc -c | tr -d ' ')" "printf pads a %b field that holds a NUL"
 assert_eq '[x  ][p]' "$(printf '[%-3b][%.1b]' x pq)" "printf honours width and precision for %b"
 
+# test -k: the sticky bit (not in POSIX test, but supported by dash and bash)
+TW="${TMPDIR:-/tmp}/optutil_$$"
+mkdir -p "$TW/sticky" "$TW/plain"
+chmod 1777 "$TW/sticky"; chmod 755 "$TW/plain"
+test -k "$TW/sticky"; assert_eq "0" "$?" "test -k is true for a directory with the sticky bit"
+test -k "$TW/plain"; assert_eq "1" "$?" "test -k is false without the sticky bit"
+test -k "$TW/nosuch"; assert_eq "1" "$?" "test -k is false for a missing file"
+
+rm -rf "$TW"
+
 finish_tests
