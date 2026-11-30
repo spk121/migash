@@ -496,8 +496,9 @@ static ArithmeticResult parse_expression_impl(math_parser_t *parser, int min_pre
                 arithmetic_result_free(&left);
                 return right;
             }
-            // Comma operator: evaluate both, discard right, return left
-            arithmetic_result_free(&right);
+            // Comma operator: evaluate both, the value is the right one
+            arithmetic_result_free(&left);
+            left = right;
             continue;
         }
 
@@ -724,7 +725,9 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
         math_token_type_t assign_type = op_token.type;
         free_token(&op_token);
 
-        ArithmeticResult right = parse_expression(parser, 0);
+        /* The value is an assignment expression: everything but the comma
+         * operator (x = 1, y = 2 is two assignments) */
+        ArithmeticResult right = parse_expression(parser, 2);
         if (right.failed)
         {
             string_destroy(&var_name);
