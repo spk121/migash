@@ -1039,10 +1039,32 @@ parse_status_t gparse_command(parser_t *parser, gnode_t **out_node)
  *                  | until_clause
  * ============================================================================
  */
+/* Compound commands nested deeper than any real script needs are a syntax
+ * error: parsing them, and later running and freeing them, recurses on the
+ * C stack */
+#define PARSER_MAX_DEPTH 1000
+
+static parse_status_t gparse_compound_command_impl(parser_t *parser, gnode_t **out_node);
+
 parse_status_t gparse_compound_command(parser_t *parser, gnode_t **out_node)
 {
     Expects_not_null(parser);
     Expects_not_null(out_node);
+
+    *out_node = NULL;
+    if (parser->depth >= PARSER_MAX_DEPTH)
+    {
+        parser_set_error(parser, "compound commands nested too deeply");
+        return PARSE_ERROR;
+    }
+    parser->depth++;
+    parse_status_t status = gparse_compound_command_impl(parser, out_node);
+    parser->depth--;
+    return status;
+}
+
+static parse_status_t gparse_compound_command_impl(parser_t *parser, gnode_t **out_node)
+{
 
     *out_node = NULL;
     parser_token_info_t info = parser_current_token_info(parser);

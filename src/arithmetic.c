@@ -27,8 +27,14 @@ typedef struct {
      * side of && / ||, or the untaken branch of ?:). Assignments are then
      * not stored and division by zero is not an error, per POSIX. */
     int suppress_side_effects;
+    /* How deeply parse_expression() is nested (parentheses and unary
+     * operators recurse); limited so that the C stack does not overflow */
+    int depth;
     miga_frame_t *frame;
 } math_parser_t;
+
+/* Deeper nesting than any real expression needs */
+#define MATH_MAX_DEPTH 1000
 
 // Token types for arithmetic lexer
 typedef enum {
@@ -92,6 +98,7 @@ static void parser_init(math_parser_t *parser, miga_frame_t *frame, const string
     parser->input = string_create_from(input);
     parser->pos = 0;
     parser->suppress_side_effects = 0;
+    parser->depth = 0;
     parser->frame = frame;
 }
 
@@ -396,7 +403,18 @@ static bool is_right_associative(math_token_type_t type) {
 
 // Unified expression parser using precedence climbing
 // Handles unary operators, binary operators, ternary operator, and comma operator
+static ArithmeticResult parse_expression_impl(math_parser_t *parser, int min_precedence);
+
 static ArithmeticResult parse_expression(math_parser_t *parser, int min_precedence) {
+    if (parser->depth >= MATH_MAX_DEPTH)
+        return make_error("expression nested too deeply");
+    parser->depth++;
+    ArithmeticResult result = parse_expression_impl(parser, min_precedence);
+    parser->depth--;
+    return result;
+}
+
+static ArithmeticResult parse_expression_impl(math_parser_t *parser, int min_precedence) {
     ArithmeticResult left;
 
     // Handle unary operators (prefix)

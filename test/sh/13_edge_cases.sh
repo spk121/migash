@@ -494,4 +494,20 @@ for c in 'f() { f; }; f' 'f() { eval f; }; f'; do
     assert_eq "ok" "$r" "endless recursion fails without crashing ($c)"
 done
 
+# Absurdly deep nesting in the source is an error, not a stack overflow
+DEEP=$(mktemp)
+for kind in paren arith; do
+    awk -v k=$kind 'BEGIN { n = 30000; s = ""
+        for (i = 0; i < n; i++) s = s "("
+        s = s (k == "arith" ? "1" : "true")
+        for (i = 0; i < n; i++) s = s ")"
+        if (k == "arith") s = "echo $((" s "))"
+        print s }' >"$DEEP"
+    $SH "$DEEP" >/dev/null 2>&1
+    st=$?
+    case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
+    assert_eq "ok" "$r" "nesting 30000 deep fails without crashing ($kind)"
+done
+rm -f "$DEEP"
+
 finish_tests
