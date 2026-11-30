@@ -819,7 +819,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 goto done_execution;
             }
 
-            cmd_exit_status = (*builtin_fn)(frame, expanded_words);
+            cmd_exit_status = builtin_run(frame, builtin_fn, cmd_name, expanded_words);
             report_builtin_error(frame, cmd_exit_status);
 
             exec_redirect_restore_redirections(frame, runtime_redirs);
@@ -845,7 +845,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 goto done_execution;
             }
 
-            cmd_exit_status = (*builtin_fn)(frame, expanded_words);
+            cmd_exit_status = builtin_run(frame, builtin_fn, cmd_name, expanded_words);
             /* POSIX XCU 2.8.1: an error in a special built-in (a usage error
              * it reported, or a failed exec of a command) is a shell error:
              * a non-interactive shell exits, an interactive one goes on. A

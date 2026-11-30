@@ -13,6 +13,7 @@
 #include <inttypes.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1013,32 +1014,32 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
 static void trap_print_callback(int signal_number, const string_t *action, bool is_ignored,
                                 void *context)
 {
-    (void)context;
+    FILE *out = context; /* the stream to print on */
 
     const char *sig_name = frame_trap_number_to_name(signal_number);
 
     if (is_ignored)
     {
-        printf("trap -- '' %s\n", sig_name);
+        fprintf(out, "trap -- '' %s\n", sig_name);
     }
     else if (action && !string_empty(action))
     {
         /* Escape single quotes in the action string */
         const char *action_str = string_cstr(action);
-        printf("trap -- '");
+        fprintf(out, "trap -- '");
         for (const char *p = action_str; *p; p++)
         {
             if (*p == '\'')
             {
                 /* End single quote, add escaped quote, start new single quote */
-                printf("'\\''");
+                fprintf(out, "'\\''");
             }
             else
             {
-                putchar(*p);
+                fputc(*p, out);
             }
         }
-        printf("' %s\n", sig_name);
+        fprintf(out, "' %s\n", sig_name);
     }
 }
 
@@ -1070,6 +1071,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     int argc = strlist_size(args);
@@ -1128,72 +1130,72 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
     if (list_signals)
     {
         /* Print common signal names */
-        printf("EXIT\n");
+        fprintf(out, "EXIT\n");
 #ifdef SIGHUP
-        printf("HUP\n");
+        fprintf(out, "HUP\n");
 #endif
 #ifdef SIGINT
-        printf("INT\n");
+        fprintf(out, "INT\n");
 #endif
 #ifdef SIGQUIT
-        printf("QUIT\n");
+        fprintf(out, "QUIT\n");
 #endif
 #ifdef SIGILL
-        printf("ILL\n");
+        fprintf(out, "ILL\n");
 #endif
 #ifdef SIGTRAP
-        printf("TRAP\n");
+        fprintf(out, "TRAP\n");
 #endif
 #ifdef SIGABRT
-        printf("ABRT\n");
+        fprintf(out, "ABRT\n");
 #endif
 #ifdef SIGFPE
-        printf("FPE\n");
+        fprintf(out, "FPE\n");
 #endif
 #ifdef SIGKILL
-        printf("KILL\n");
+        fprintf(out, "KILL\n");
 #endif
 #ifdef SIGBUS
-        printf("BUS\n");
+        fprintf(out, "BUS\n");
 #endif
 #ifdef SIGSEGV
-        printf("SEGV\n");
+        fprintf(out, "SEGV\n");
 #endif
 #ifdef SIGSYS
-        printf("SYS\n");
+        fprintf(out, "SYS\n");
 #endif
 #ifdef SIGPIPE
-        printf("PIPE\n");
+        fprintf(out, "PIPE\n");
 #endif
 #ifdef SIGALRM
-        printf("ALRM\n");
+        fprintf(out, "ALRM\n");
 #endif
 #ifdef SIGTERM
-        printf("TERM\n");
+        fprintf(out, "TERM\n");
 #endif
 #ifdef SIGUSR1
-        printf("USR1\n");
+        fprintf(out, "USR1\n");
 #endif
 #ifdef SIGUSR2
-        printf("USR2\n");
+        fprintf(out, "USR2\n");
 #endif
 #ifdef SIGCHLD
-        printf("CHLD\n");
+        fprintf(out, "CHLD\n");
 #endif
 #ifdef SIGCONT
-        printf("CONT\n");
+        fprintf(out, "CONT\n");
 #endif
 #ifdef SIGSTOP
-        printf("STOP\n");
+        fprintf(out, "STOP\n");
 #endif
 #ifdef SIGTSTP
-        printf("TSTP\n");
+        fprintf(out, "TSTP\n");
 #endif
 #ifdef SIGTTIN
-        printf("TTIN\n");
+        fprintf(out, "TTIN\n");
 #endif
 #ifdef SIGTTOU
-        printf("TTOU\n");
+        fprintf(out, "TTOU\n");
 #endif
         return 0;
     }
@@ -1201,7 +1203,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
     /* No arguments: print all traps */
     if (first_operand >= argc)
     {
-        frame_for_each_set_trap(frame, trap_print_callback, NULL);
+        frame_for_each_set_trap(frame, trap_print_callback, out);
         return 0;
     }
 
@@ -1228,16 +1230,16 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *exit_action = frame_get_exit_trap(frame);
                 if (exit_action)
                 {
-                    printf("trap -- '");
+                    fprintf(out, "trap -- '");
                     const char *action = string_cstr(exit_action);
                     for (const char *p = action; *p; p++)
                     {
                         if (*p == '\'')
-                            printf("'\\''");
+                            fprintf(out, "'\\''");
                         else
-                            putchar(*p);
+                            fputc(*p, out);
                     }
-                    printf("' EXIT\n");
+                    fprintf(out, "' EXIT\n");
                 }
             }
             else
@@ -1246,7 +1248,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *trap_action = frame_get_trap(frame, signo, &is_ignored);
                 if (trap_action || is_ignored)
                 {
-                    trap_print_callback(signo, trap_action, is_ignored, NULL);
+                    trap_print_callback(signo, trap_action, is_ignored, out);
                 }
             }
         }
@@ -1287,16 +1289,16 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *exit_action = frame_get_exit_trap(frame);
                 if (exit_action)
                 {
-                    printf("trap -- '");
+                    fprintf(out, "trap -- '");
                     const char *act = string_cstr(exit_action);
                     for (const char *p = act; *p; p++)
                     {
                         if (*p == '\'')
-                            printf("'\\''");
+                            fprintf(out, "'\\''");
                         else
-                            putchar(*p);
+                            fputc(*p, out);
                     }
-                    printf("' EXIT\n");
+                    fprintf(out, "' EXIT\n");
                 }
             }
             else
@@ -1305,7 +1307,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *trap_action = frame_get_trap(frame, test_signo, &is_ignored);
                 if (trap_action || is_ignored)
                 {
-                    trap_print_callback(test_signo, trap_action, is_ignored, NULL);
+                    trap_print_callback(test_signo, trap_action, is_ignored, out);
                 }
             }
             return 0;
@@ -1575,6 +1577,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     int argc = strlist_size(args);
     bool raw = false;
@@ -1613,7 +1616,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    fflush(stdout); /* a prompt written just before read must appear first */
+    fflush(out); /* a prompt written just before read must appear first */
 
 #ifdef MIGA_POSIX_API
     int fd = STDIN_FILENO;
@@ -2351,6 +2354,7 @@ static void times_format_time(double seconds, char *buf, size_t buf_size)
 
 int builtin_times(miga_frame_t *frame, const strlist_t *args)
 {
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
     (void)frame;
     (void)args;
 
@@ -2383,12 +2387,12 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
     /* Print shell times */
     times_format_time(shell_user, user_buf, sizeof(user_buf));
     times_format_time(shell_sys, sys_buf, sizeof(sys_buf));
-    printf("%s %s\n", user_buf, sys_buf);
+    fprintf(out, "%s %s\n", user_buf, sys_buf);
 
     /* Print children times */
     times_format_time(child_user, user_buf, sizeof(user_buf));
     times_format_time(child_sys, sys_buf, sizeof(sys_buf));
-    printf("%s %s\n", user_buf, sys_buf);
+    fprintf(out, "%s %s\n", user_buf, sys_buf);
 
     return 0;
 }
@@ -2397,8 +2401,8 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
 int builtin_times(miga_frame_t *frame, const strlist_t *args)
 {
-    (void)frame;
     (void)args;
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     char time_buf[32];
 
@@ -2421,10 +2425,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (all attributed to user time, no system time available) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000000s\n", time_buf);
+    fprintf(out, "%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available via standard UCRT) */
-    printf("0m0.000000s 0m0.000000s\n");
+    fprintf(out, "0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
@@ -2434,8 +2438,8 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
 int builtin_times(miga_frame_t *frame, const strlist_t *args)
 {
-    (void)frame;
     (void)args;
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     char time_buf[32];
 
@@ -2454,10 +2458,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (best effort with available data) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000000s\n", time_buf);
+    fprintf(out, "%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available in ISO C) */
-    printf("0m0.000000s 0m0.000000s\n");
+    fprintf(out, "0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
@@ -2879,30 +2883,31 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
  */
 static void alias_print_callback(const string_t *name, const string_t *value, void *context)
 {
-    (void)context;
+    FILE *out = context; /* the stream to print on */
 
     /* Escape single quotes in the value string */
     const char *val_str = string_cstr(value);
-    printf("%s='", string_cstr(name));
+    fprintf(out, "%s='", string_cstr(name));
     for (const char *p = val_str; *p; p++)
     {
         if (*p == '\'')
         {
             /* End single quote, add escaped quote, start new single quote */
-            printf("'\\''");
+            fprintf(out, "'\\''");
         }
         else
         {
-            putchar(*p);
+            fputc(*p, out);
         }
     }
-    printf("'\n");
+    fprintf(out, "'\n");
 }
 
 int builtin_alias(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     int argc = strlist_size(args);
@@ -2947,7 +2952,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
     /* No arguments or -p: print all aliases */
     if (first_operand >= argc || print_all)
     {
-        frame_for_each_alias(frame, alias_print_callback, NULL);
+        frame_for_each_alias(frame, alias_print_callback, out);
 
         /* If -p was given without other args, we're done */
         if (first_operand >= argc)
@@ -3010,7 +3015,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
             const string_t *value = frame_get_alias(frame, arg);
             if (value)
             {
-                alias_print_callback(arg, value, NULL);
+                alias_print_callback(arg, value, out);
             }
             else
             {
@@ -3364,6 +3369,7 @@ static int cd_do_chdir(miga_frame_t *frame,
                        const string_t *chdir_target, // what we actually chdir()
                        bool print_dir, bool flag_P, bool flag_e)
 {
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
     char *old_cwd = GETCWD(NULL, 0);
     if (!old_cwd)
     {
@@ -3422,7 +3428,7 @@ static int cd_do_chdir(miga_frame_t *frame,
     }
 
     if (print_dir)
-        printf("%s\n", new_cwd);
+        fprintf(out, "%s\n", new_cwd);
 
     /* OLDPWD is the value PWD had (the logical directory), falling back to
      * the physical one when PWD is unset or empty */
@@ -3457,6 +3463,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
     string_t *opts = string_create_from_cstr("LPe");
     struct getopt_state state;
     getopt_state_init(&state);
+    state.opterr = 0; /* the message is printed below */
     while ((c = getopt_r_string(args, opts, &state)) != -1)
     {
         switch (c)
@@ -3473,7 +3480,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
             flag_e = true;
             break;
         case '?':
-            fprintf(stderr, "cd: unrecognized option: '-%c'\n", state.optopt);
+            fprintf(stderr, "cd: -%c: invalid option\n", state.optopt);
             flag_err++;
             break;
         }
@@ -3668,6 +3675,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     bool flag_L = true;
@@ -3678,6 +3686,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
     string_t *opts = string_create_from_cstr("LP");
     struct getopt_state state;
     getopt_state_init(&state);
+    state.opterr = 0; /* the message is printed below */
     while ((c = getopt_r_string(args, opts, &state)) != -1)
     {
         switch (c)
@@ -3691,7 +3700,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
             flag_L = false;
             break;
         case '?':
-            fprintf(stderr, "pwd: unrecognized option: '-%c'\n", state.optopt);
+            fprintf(stderr, "pwd: -%c: invalid option\n", state.optopt);
             flag_err++;
             break;
         }
@@ -3737,7 +3746,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 #endif
             if (usable)
             {
-                printf("%s\n", string_cstr(pwd_var));
+                fprintf(out, "%s\n", string_cstr(pwd_var));
                 string_destroy(&pwd_var);
                 return 0;
             }
@@ -3757,7 +3766,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
         fprintf(stderr, "pwd: cannot determine current directory: %s\n", strerror(errno));
         return 1;
     }
-    printf("%s\n", cwd);
+    fprintf(out, "%s\n", cwd);
     free(cwd);
     return 0;
 #endif
@@ -4069,7 +4078,7 @@ static const char *kill_signal_number_to_name(int signum)
 /**
  * Print list of signal names.
  */
-static void kill_list_signals(void)
+static void kill_list_signals(FILE *out)
 {
     int col = 0;
     for (const kill_signal_map_t *p = kill_signal_table; p->name != NULL; p++)
@@ -4077,36 +4086,36 @@ static void kill_list_signals(void)
         /* Only print short names (without SIG prefix) */
         if (strncmp(p->name, "SIG", 3) != 0)
         {
-            printf("%2d) %-10s", p->number, p->name);
+            fprintf(out, "%2d) %-10s", p->number, p->name);
             col++;
             if (col >= 5)
             {
-                printf("\n");
+                fprintf(out, "\n");
                 col = 0;
             }
         }
     }
     if (col > 0)
     {
-        printf("\n");
+        fprintf(out, "\n");
     }
 }
 
 /**
  * Convert exit status to signal name (for -l option with argument).
  */
-static void kill_list_signal_for_status(int status)
+static void kill_list_signal_for_status(FILE *out, int status)
 {
     /* If status > 128, it's 128 + signal_number */
     int signum = (status > 128) ? (status - 128) : status;
     const char *name = kill_signal_number_to_name(signum);
     if (name)
     {
-        printf("%s\n", name);
+        fprintf(out, "%s\n", name);
     }
     else
     {
-        printf("%d\n", signum);
+        fprintf(out, "%d\n", signum);
     }
 }
 
@@ -4315,6 +4324,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     int argc = strlist_size(args);
@@ -4413,7 +4423,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
                     int sig = kill_signal_name_to_number(string_cstr(arg_str));
                     if (sig >= 0)
                     {
-                        printf("%d\n", sig);
+                        fprintf(out, "%d\n", sig);
                     }
                     else
                     {
@@ -4424,14 +4434,14 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
                 }
                 else
                 {
-                    kill_list_signal_for_status((int)val);
+                    kill_list_signal_for_status(out, (int)val);
                 }
             }
         }
         else
         {
             /* -l without argument: list all signals */
-            kill_list_signals();
+            kill_list_signals(out);
         }
         return exit_status;
     }
@@ -5004,6 +5014,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     if (!frame->executor || !frame->executor->jobs || frame->executor->job_control_disabled)
@@ -5061,7 +5072,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
     /* Print the job's command line */
     if (job->command_line)
     {
-        printf("%s\n", string_cstr(job->command_line));
+        fprintf(out, "%s\n", string_cstr(job->command_line));
     }
 
 #ifdef MIGA_POSIX_API
@@ -5195,6 +5206,8 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
+    (void)out; /* unused without job control */
 
 
     if (!frame->executor || !frame->executor->jobs || frame->executor->job_control_disabled)
@@ -5239,7 +5252,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
         job_store_set_state(frame->executor->jobs, current->job_id, JOB_RUNNING);
 
         /* Print the job info */
-        printf("[%d]+ %s &\n", current->job_id,
+        fprintf(out, "[%d]+ %s &\n", current->job_id,
                current->command_line ? string_cstr(current->command_line) : "");
 #elifdef MIGA_UCRT_API
         fprintf(stderr, "bg: resuming stopped jobs not supported on this platform\n");
@@ -5291,7 +5304,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
             job_store_set_state(frame->executor->jobs, job_id, JOB_RUNNING);
 
             /* Print the job info */
-            printf("[%d]%c %s &\n", job_id,
+            fprintf(out, "[%d]%c %s &\n", job_id,
                    (job == job_store_get_current(frame->executor->jobs)) ? '+' : '-',
                    job->command_line ? string_cstr(job->command_line) : "");
 #elifdef MIGA_UCRT_API
@@ -5464,7 +5477,7 @@ static int ls_compare_entries(const void *a, const void *b)
 /**
  * List a single directory's contents
  */
-static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, int flag_l,
+static int ls_list_directory(FILE *out, const string_t *dir_path, int flag_a, int flag_A, int flag_l,
                              int flag_1, int flag_F, int flag_h)
 {
     struct _finddata_t find_data; // _finddata64i32_t
@@ -5592,21 +5605,21 @@ static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, i
                 snprintf(size_buf, sizeof(size_buf), "%7llu", (unsigned long long)entry->size);
             }
 
-            printf("%s %s %s", size_buf, date_buf, entry->name);
+            fprintf(out, "%s %s %s", size_buf, date_buf, entry->name);
             if (indicator)
             {
-                putchar(indicator);
+                fputc(indicator, out);
             }
-            putchar('\n');
+            fputc('\n', out);
         }
         else if (flag_1)
         {
-            printf("%s", entry->name);
+            fprintf(out, "%s", entry->name);
             if (indicator)
             {
-                putchar(indicator);
+                fputc(indicator, out);
             }
-            putchar('\n');
+            fputc('\n', out);
         }
         else
         {
@@ -5614,22 +5627,22 @@ static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, i
             int printed;
             if (indicator)
             {
-                printed = printf("%s%c", entry->name, indicator);
+                printed = fprintf(out, "%s%c", entry->name, indicator);
             }
             else
             {
-                printed = printf("%s", entry->name);
+                printed = fprintf(out, "%s", entry->name);
             }
             /* Pad to column width */
             for (int p = printed; p < col_width; p++)
             {
-                putchar(' ');
+                fputc(' ', out);
             }
 
             col++;
             if (col >= cols_per_row)
             {
-                putchar('\n');
+                fputc('\n', out);
                 col = 0;
             }
         }
@@ -5638,7 +5651,7 @@ static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, i
     /* Final newline for columnar output if needed */
     if (!flag_1 && !flag_l && col > 0)
     {
-        putchar('\n');
+        fputc('\n', out);
     }
 
     /* Cleanup */
@@ -5655,6 +5668,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     (void)frame; /* Unused, but kept for consistent builtin signature */
 
@@ -5710,7 +5724,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Default to one-per-line if not a terminal or if -l is set */
-    int is_tty = _isatty(_fileno(stdout));
+    int is_tty = _isatty(_fileno(out));
     if (!is_tty || flag_l)
     {
         flag_1 = 1;
@@ -5746,12 +5760,12 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
         {
             if (i > 0)
             {
-                printf("\n");
+                fprintf(out, "\n");
             }
-            printf("%s:\n", string_cstr(dir_path));
+            fprintf(out, "%s:\n", string_cstr(dir_path));
         }
 
-        int result = ls_list_directory(dir_path, flag_a, flag_A, flag_l, flag_1, flag_F, flag_h);
+        int result = ls_list_directory(out, dir_path, flag_a, flag_A, flag_l, flag_1, flag_F, flag_h);
         if (result != 0)
         {
             err_count++;
@@ -5774,19 +5788,6 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
     return -2;
 }
 #endif
-
-/* Flush a builtin's output stream and report a write error (for example
- * to a closed standard output). Returns 1 on error, 0 otherwise. */
-static int builtin_finish_output(FILE *out, const char *name)
-{
-    if (fflush(out) != 0 || ferror(out))
-    {
-        fprintf(stderr, "%s: write error: %s\n", name, strerror(errno ? errno : EIO));
-        clearerr(out);
-        return 1;
-    }
-    return 0;
-}
 
 /* ============================================================================
  * echo - Display a line of text
@@ -5849,7 +5850,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
                         fputc('\b', out);
                         break;
                     case 'c':
-                        return builtin_finish_output(out, "echo"); /* Stop printing */
+                        return 0; /* Stop printing */
                     case 'e':
                         fputc('\033', out);
                         break; /* ESC */
@@ -5907,7 +5908,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
         fputc('\n', out);
     }
 
-    return builtin_finish_output(out, "echo");
+    return 0;
 }
 
 /* ============================================================================
@@ -5932,9 +5933,14 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
 /* Helper: Parse and process escape sequences for %b format
  * Returns a string_t that must be freed by the caller.
  */
-static string_t *printf_process_escapes(const char *str, int *stop_output)
+/* Expand the backslash escapes of a %b operand into a new byte buffer (which
+ * the caller frees with xfree) and store its length in *out_len. The result
+ * may hold NUL bytes (\\0), so it is not a C string, though it is terminated
+ * by an extra NUL. It is never longer than the operand. */
+static char *printf_process_escapes(const char *str, int *stop_output, size_t *out_len)
 {
-    string_t *result = string_create();
+    char *result = xmalloc(strlen(str) + 1);
+    size_t n = 0;
     const char *p = str;
 
     *stop_output = 0;
@@ -5947,35 +5953,37 @@ static string_t *printf_process_escapes(const char *str, int *stop_output)
             switch (*p)
             {
             case 'a':
-                string_push_back(result, '\a');
+                result[n++] = '\a';
                 break;
             case 'b':
-                string_push_back(result, '\b');
+                result[n++] = '\b';
                 break;
             case 'c':
                 *stop_output = 1;
+                result[n] = '\0';
+                *out_len = n;
                 return result; /* Stop */
             case 'e':          /* Extension: ESC */
             case 'E':
-                string_push_back(result, '\033');
+                result[n++] = '\033';
                 break;
             case 'f':
-                string_push_back(result, '\f');
+                result[n++] = '\f';
                 break;
             case 'n':
-                string_push_back(result, '\n');
+                result[n++] = '\n';
                 break;
             case 'r':
-                string_push_back(result, '\r');
+                result[n++] = '\r';
                 break;
             case 't':
-                string_push_back(result, '\t');
+                result[n++] = '\t';
                 break;
             case 'v':
-                string_push_back(result, '\v');
+                result[n++] = '\v';
                 break;
             case '\\':
-                string_push_back(result, '\\');
+                result[n++] = '\\';
                 break;
             case '0': /* Octal */
             case '1':
@@ -5998,35 +6006,25 @@ static string_t *printf_process_escapes(const char *str, int *stop_output)
                     count++;
                 }
                 p--; /* Back up for loop increment */
-                string_push_back(result, (char)val);
+                result[n++] = (char)val;
                 break;
             }
             default:
                 /* Unknown escape - print literally */
-                string_push_back(result, '\\');
-                string_push_back(result, *p);
+                result[n++] = '\\';
+                result[n++] = *p;
                 break;
             }
             p++;
         }
         else
         {
-            string_push_back(result, *p++);
+            result[n++] = *p++;
         }
     }
+    result[n] = '\0';
+    *out_len = n;
     return result;
-}
-
-/* Helper: Parse width or precision number */
-static int printf_parse_number(const char **fmt)
-{
-    int num = 0;
-    while (**fmt >= '0' && **fmt <= '9')
-    {
-        num = num * 10 + (**fmt - '0');
-        (*fmt)++;
-    }
-    return num;
 }
 
 /* Convert a numeric printf operand: a C integer constant (decimal, octal or
@@ -6069,6 +6067,68 @@ static bool printf_float_arg(const char *arg, double *value)
     return end != arg && *end == '\0' && errno == 0;
 }
 
+/* Where printf output goes: a stream (printf) or a string (miga_printfvar).
+ * A shell variable cannot hold a NUL byte, so a string sink ends its value at
+ * the first NUL, as bash's printf -v does. */
+typedef struct printf_sink_t
+{
+    FILE *fp;
+    string_t *str;
+    bool str_ended;
+} printf_sink_t;
+
+static void sink_putc(printf_sink_t *sink, char c)
+{
+    if (sink->fp)
+        fputc((unsigned char)c, sink->fp);
+    else if (c == '\0')
+        sink->str_ended = true;
+    else if (!sink->str_ended)
+        string_push_back(sink->str, c);
+}
+
+static void sink_write(printf_sink_t *sink, const char *buf, size_t len)
+{
+    if (sink->fp)
+    {
+        fwrite(buf, 1, len, sink->fp);
+        return;
+    }
+    for (size_t i = 0; i < len; i++)
+        sink_putc(sink, buf[i]);
+}
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+/* The format is built from a validated conversion specification. */
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
+static void sink_printf(printf_sink_t *sink, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    if (sink->fp)
+        vfprintf(sink->fp, fmt, ap);
+    else
+    {
+        va_list ap2;
+        va_copy(ap2, ap);
+        int n = vsnprintf(NULL, 0, fmt, ap2);
+        va_end(ap2);
+        if (n > 0)
+        {
+            char *buf = xmalloc((size_t)n + 1);
+            vsnprintf(buf, (size_t)n + 1, fmt, ap);
+            sink_write(sink, buf, (size_t)n);
+            xfree(buf);
+        }
+    }
+    va_end(ap);
+}
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 /* Helper: Parse and print a single format specifier. The flags, field width
  * and precision are passed on to fprintf() with the operand converted to the
  * type the conversion needs. Returns 1 for an unknown conversion; sets
@@ -6078,7 +6138,7 @@ static bool printf_float_arg(const char *arg, double *value)
 /* The format is built from a validated conversion specification. */
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 #endif
-static int printf_process_format(FILE *out, const char **fmt, const char *arg, int *stop_output,
+static int printf_process_format(printf_sink_t *out, const char **fmt, const char *arg, int *stop_output,
                                  bool *bad_operand)
 {
     const char *f = *fmt;
@@ -6109,11 +6169,38 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
     case 's': /* String */
     case 'c': /* Character */
     {
-        string_t *text = conv == 'b' ? printf_process_escapes(arg, stop_output)
-                                     : string_create_from_cstr_len(arg, conv == 'c' && *arg ? 1 : (int)strlen(arg));
-        string_append_char(spec, 's');
-        fprintf(out, string_cstr(spec), string_cstr(text));
-        string_destroy(&text);
+        size_t len;
+        char *text;
+        if (conv == 'b')
+            text = printf_process_escapes(arg, stop_output, &len);
+        else
+        {
+            /* %c writes the first byte, a NUL for an empty operand (as dash
+             * and bash do) */
+            len = conv == 'c' ? 1 : strlen(arg);
+            text = xstrdup(arg);
+        }
+        /* Pad and truncate by hand: the text may hold NUL bytes (%b '\\0'),
+         * which a C "%s" conversion would stop at. */
+        const char *sp = string_cstr(spec) + 1;
+        bool left = false;
+        while (*sp && strchr("-+ #0", *sp))
+            if (*sp++ == '-')
+                left = true;
+        char *end;
+        unsigned long width = strtoul(sp, &end, 10);
+        if (*end == '.')
+        {
+            unsigned long prec = strtoul(end + 1, NULL, 10);
+            if (prec < len)
+                len = prec;
+        }
+        for (size_t i = len; !left && i < width; i++)
+            sink_putc(out, ' ');
+        sink_write(out, text, len);
+        for (size_t i = len; left && i < width; i++)
+            sink_putc(out, ' ');
+        xfree(text);
         break;
     }
 
@@ -6130,9 +6217,9 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
         string_append_char(spec, 'j');
         string_append_char(spec, conv);
         if (conv == 'd' || conv == 'i')
-            fprintf(out, string_cstr(spec), val);
+            sink_printf(out, string_cstr(spec), val);
         else
-            fprintf(out, string_cstr(spec), (uintmax_t)val);
+            sink_printf(out, string_cstr(spec), (uintmax_t)val);
         break;
     }
 
@@ -6149,19 +6236,19 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
         if (!printf_float_arg(arg, &val))
             *bad_operand = true;
         string_append_char(spec, conv);
-        fprintf(out, string_cstr(spec), val);
+        sink_printf(out, string_cstr(spec), val);
         break;
     }
 
     case '%': /* Literal % */
-        fputc('%', out);
+        sink_putc(out, '%');
         break;
 
     default:
         /* Unknown specifier - print as-is */
-        fputc('%', out);
+        sink_putc(out, '%');
         if (conv)
-            fputc(conv, out);
+            sink_putc(out, conv);
         err = 1;
         break;
     }
@@ -6173,26 +6260,16 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
 #pragma GCC diagnostic pop
 #endif
 
-int builtin_printf(miga_frame_t *frame, const strlist_t *args)
+/* Run printf: format the arguments after ARGS[FMT_INDEX] by that format into
+ * OUT. NAME is the utility name for diagnostics. Returns the exit status;
+ * sets *BAD_FORMAT (and the frame's error) for an invalid conversion. */
+static int printf_run(miga_frame_t *frame, printf_sink_t *out, const strlist_t *args,
+                      int fmt_index, const char *name, bool *bad_format)
 {
-    Expects_not_null(frame);
-    Expects_not_null(args);
-    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
-
+    *bad_format = false;
     int argc = strlist_size(args);
-
-    // for (int i = 0; i < strlist_size(args); i++)
-    //     log_debug(string_cstr(strlist_at(args, i)));
-
-    /* Need at least format string */
-    if (argc < 2)
-    {
-        frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
-        return 2;
-    }
-
-    const char *format = string_cstr(strlist_at(args, 1));
-    int arg_index = 2; /* Start of actual arguments */
+    const char *format = string_cstr(strlist_at(args, fmt_index));
+    int arg_index = fmt_index + 1; /* Start of actual arguments */
     int stop_output = 0;
     int exit_status = 0;
 
@@ -6207,12 +6284,87 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
             if (*f == '%' && *(f + 1) == '%')
             {
                 /* %% prints a percent sign and uses no argument */
-                fputc('%', out);
+                sink_putc(out, (char)('%'));
                 f += 2;
             }
             else if (*f == '%' && *(f + 1))
             {
-                /* Get next argument (or empty string if no more args) */
+                /* A '*' width or precision takes its value from the next
+                 * argument (as in C, dash and bash); substitute the number
+                 * into a copy of the conversion specification */
+                string_t *star_spec = NULL;
+                const char *spec_end = f + 1;
+                while (*spec_end && strchr("-+ #0", *spec_end))
+                    spec_end++;
+                for (int part = 0; part < 2; part++)
+                {
+                    if (part == 1)
+                    {
+                        if (*spec_end != '.')
+                            break;
+                        spec_end++;
+                    }
+                    if (*spec_end == '*')
+                    {
+                        if (!star_spec)
+                            star_spec = string_create_from_cstr_len(f, (int)(spec_end - f));
+                        else
+                            string_append_cstr(star_spec, part == 1 ? "." : "");
+                        intmax_t n = 0;
+                        if (arg_index < argc)
+                        {
+                            const char *na = string_cstr(strlist_at(args, arg_index++));
+                            format_used = 1;
+                            if (!printf_int_arg(na, &n))
+                            {
+                                fprintf(stderr, "%s: %s: invalid number\n", name, na);
+                                exit_status = 1;
+                            }
+                        }
+                        if (n > INT_MAX)
+                            n = INT_MAX;
+                        if (n < -INT_MAX)
+                            n = -INT_MAX;
+                        if (part == 0 && n < 0) /* negative width: '-' flag */
+                        {
+                            string_append_char(star_spec, '-');
+                            n = -n;
+                        }
+                        if (part == 1 && n < 0) /* negative precision: none */
+                            string_resize(star_spec, string_length(star_spec) - 1);
+                        else
+                        {
+                            char num[24];
+                            snprintf(num, sizeof num, "%d", (int)n);
+                            string_append_cstr(star_spec, num);
+                        }
+                        spec_end++;
+                    }
+                    else
+                    {
+                        const char *d = spec_end;
+                        while (*spec_end >= '0' && *spec_end <= '9')
+                            spec_end++;
+                        if (star_spec)
+                        {
+                            if (part == 1)
+                                string_append_char(star_spec, '.');
+                            while (d < spec_end)
+                                string_append_char(star_spec, *d++);
+                        }
+                    }
+                }
+                const char *resume = NULL;
+                if (star_spec)
+                {
+                    if (*spec_end)
+                        string_append_char(star_spec, *spec_end++);
+                    resume = spec_end;
+                    f = string_cstr(star_spec);
+                }
+
+                /* The next argument; with none left, an empty string, which
+                 * converts as zero */
                 const char *arg = "";
                 if (arg_index < argc)
                 {
@@ -6220,27 +6372,23 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                     arg_index++;
                     format_used = 1;
                 }
-                else if (format_used)
-                {
-                    /* No more arguments, use empty/zero defaults */
-                    arg = "";
-                }
-                else
-                {
-                    /* First pass through format, no arguments yet */
-                    arg = "";
-                }
 
                 bool bad_operand = false;
                 int err = printf_process_format(out, &f, arg, &stop_output, &bad_operand);
+                if (star_spec)
+                {
+                    f = resume;
+                    string_destroy(&star_spec);
+                }
                 if (err)
                 {
-                    frame_set_error_printf(frame, "printf: invalid format");
+                    frame_set_error_printf(frame, "%s: invalid format", name);
+                    *bad_format = true;
                     return 1;
                 }
                 if (bad_operand)
                 {
-                    fprintf(stderr, "printf: %s: invalid number\n", arg);
+                    fprintf(stderr, "%s: %s: invalid number\n", name, arg);
                     exit_status = 1;
                 }
             }
@@ -6251,34 +6399,34 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                 switch (*f)
                 {
                 case 'a':
-                    fputc('\a', out);
+                    sink_putc(out, (char)('\a'));
                     break;
                 case 'b':
-                    fputc('\b', out);
+                    sink_putc(out, (char)('\b'));
                     break;
                 case 'c':
                     stop_output = 1;
                     break;
                 case 'e':
-                    fputc('\033', out);
+                    sink_putc(out, (char)('\033'));
                     break;
                 case 'f':
-                    fputc('\f', out);
+                    sink_putc(out, (char)('\f'));
                     break;
                 case 'n':
-                    fputc('\n', out);
+                    sink_putc(out, (char)('\n'));
                     break;
                 case 'r':
-                    fputc('\r', out);
+                    sink_putc(out, (char)('\r'));
                     break;
                 case 't':
-                    fputc('\t', out);
+                    sink_putc(out, (char)('\t'));
                     break;
                 case 'v':
-                    fputc('\v', out);
+                    sink_putc(out, (char)('\v'));
                     break;
                 case '\\':
-                    fputc('\\', out);
+                    sink_putc(out, (char)('\\'));
                     break;
                 case '0':
                 case '1':
@@ -6298,18 +6446,21 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                         count++;
                     }
                     f--;
-                    fputc(val, out);
+                    sink_putc(out, (char)(val));
                     break;
                 }
                 default:
-                    fputc(*f, out);
+                    /* Unknown escape: unspecified; keep it as written, as
+                     * dash and bash do */
+                    sink_putc(out, (char)('\\'));
+                    sink_putc(out, (char)(*f));
                     break;
                 }
                 f++;
             }
             else
             {
-                fputc(*f, out);
+                sink_putc(out, (char)(*f));
                 f++;
             }
         }
@@ -6327,8 +6478,38 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
         }
     }
 
-    if (builtin_finish_output(out, "printf"))
-        exit_status = 1;
+    return exit_status;
+}
+
+int builtin_printf(miga_frame_t *frame, const strlist_t *args)
+{
+    Expects_not_null(frame);
+    Expects_not_null(args);
+
+    int argc = strlist_size(args);
+
+    /* Need at least format string */
+    if (argc < 2)
+    {
+        frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
+        return 2;
+    }
+
+    /* printf takes no options, but must discard a leading "--" (XCU 1.4) */
+    int fmt_index = 1;
+    if (strcmp(string_cstr(strlist_at(args, 1)), "--") == 0)
+    {
+        fmt_index = 2;
+        if (argc < 3)
+        {
+            frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
+            return 2;
+        }
+    }
+
+    printf_sink_t sink = {builtin_stdout(frame), NULL, false}; /* honours redirections */
+    bool bad_format;
+    int exit_status = printf_run(frame, &sink, args, fmt_index, "printf", &bad_format);
     return exit_status;
 }
 
@@ -6369,7 +6550,7 @@ static const char *test_arg(test_parser_t *p, int i)
 
 static bool test_is_unary_op(const char *s)
 {
-    return s[0] == '-' && s[1] != '\0' && s[2] == '\0' && strchr("bcdefghLprsSuwxznt", s[1]) != NULL;
+    return s[0] == '-' && s[1] != '\0' && s[2] == '\0' && strchr("bcdefghkLprsSuwxznt", s[1]) != NULL;
 }
 
 static bool test_is_binary_op(const char *s)
@@ -6443,6 +6624,8 @@ static bool test_unary(test_parser_t *p, const char *op, const char *arg)
         return stat(arg, &st) == 0 && (st.st_mode & S_ISGID);
     case 'u':
         return stat(arg, &st) == 0 && (st.st_mode & S_ISUID);
+    case 'k': /* sticky bit: not in POSIX test, but in every shell's */
+        return stat(arg, &st) == 0 && (st.st_mode & S_ISVTX);
     case 's':
         return stat(arg, &st) == 0 && st.st_size > 0;
     case 'r':
@@ -6466,7 +6649,7 @@ static bool test_unary(test_parser_t *p, const char *op, const char *arg)
         return _access(arg, 2) == 0;
     case 'x':
         return _access(arg, 0) == 0;
-    case 'b': case 'c': case 'p': case 'S': case 'h': case 'L': case 'g': case 'u':
+    case 'b': case 'c': case 'p': case 'S': case 'h': case 'L': case 'g': case 'u': case 'k':
         return false;
 #else
     case 'e': case 'f': case 'r': {
@@ -6475,7 +6658,7 @@ static bool test_unary(test_parser_t *p, const char *op, const char *arg)
         return false;
     }
     case 'd': case 'b': case 'c': case 'p': case 'S': case 'h': case 'L':
-    case 'g': case 'u': case 's': case 'w': case 'x':
+    case 'g': case 'u': case 'k': case 's': case 'w': case 'x':
         return false;
 #endif
     default:
@@ -6504,10 +6687,21 @@ static bool test_binary(test_parser_t *p, const char *a, const char *op, const c
         bool has_b = stat(b, &sb) == 0;
         if (op[1] == 'e') /* same file: same device and file serial number */
             return has_a && has_b && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+        /* Compare modification times to the full resolution available */
+        int cmp = 0;
+        if (has_a && has_b)
+        {
+            cmp = (sa.st_mtime > sb.st_mtime) - (sa.st_mtime < sb.st_mtime);
+#ifdef MIGA_POSIX_API
+            if (cmp == 0)
+                cmp = (sa.st_mtim.tv_nsec > sb.st_mtim.tv_nsec) -
+                      (sa.st_mtim.tv_nsec < sb.st_mtim.tv_nsec);
+#endif
+        }
         if (op[1] == 'n') /* newer: a exists and b does not, or a is newer */
-            return has_a && (!has_b || sa.st_mtime > sb.st_mtime);
+            return has_a && (!has_b || cmp > 0);
         /* older: b exists and a does not, or a is older */
-        return has_b && (!has_a || sa.st_mtime < sb.st_mtime);
+        return has_b && (!has_a || cmp < 0);
 #else
         return false;
 #endif
@@ -6746,27 +6940,55 @@ int builtin_return(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
+/* Pathname component separator: only '/' on POSIX; Windows also accepts
+ * '\\'. (On POSIX a backslash is an ordinary character in a file name.) */
+#ifdef MIGA_UCRT_API
+#define PATH_BACKSLASH_IS_SEPARATOR 1
+#else
+#define PATH_BACKSLASH_IS_SEPARATOR 0
+#endif
+static bool is_path_separator(char c)
+{
+    return c == '/' || (PATH_BACKSLASH_IS_SEPARATOR && c == '\\');
+}
+
 int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     int argc = strlist_size(args);
 
+    /* basename has no options; "--" ends them (XCU 12.2 guideline 10) */
+    int opnd = 1;
+    if (argc > 1)
+    {
+        const char *a1 = string_cstr(strlist_at(args, 1));
+        if (strcmp(a1, "--") == 0)
+            opnd = 2;
+        else if (a1[0] == '-' && a1[1] != '\0')
+        {
+            frame_set_error_printf(frame, "basename: %s: invalid option", a1);
+            return 2;
+        }
+    }
+
     /* Usage check */
-    if (argc < 2 || argc > 3)
+    int nops = argc - opnd;
+    if (nops < 1 || nops > 2)
     {
         frame_set_error_printf(frame, "basename: usage: basename string [suffix]");
         return 2;
     }
 
-    const string_t *path_arg = strlist_at(args, 1);
-    const string_t *suffix = (argc == 3) ? strlist_at(args, 2) : NULL;
+    const string_t *path_arg = strlist_at(args, opnd);
+    const string_t *suffix = (nops == 2) ? strlist_at(args, opnd + 1) : NULL;
 
     /* Handle empty string */
     if (!path_arg || string_empty(path_arg))
     {
-        printf(".\n");
+        fputs(".\n", out);
         return 0;
     }
 
@@ -6778,7 +7000,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     while (len > 1)
     {
         char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
+        if (is_path_separator(last))
         {
             string_pop_back(work);
             len--;
@@ -6793,9 +7015,9 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     if (len == 1)
     {
         char first = string_at(work, 0);
-        if (first == '/' || first == '\\')
+        if (is_path_separator(first))
         {
-            printf("/\n");
+            fputs("/\n", out);
             string_destroy(&work);
             return 0;
         }
@@ -6803,7 +7025,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 
     /* Find last slash */
     int last_slash_pos = string_rfind_cstr(work, "/");
-    int last_backslash_pos = string_rfind_cstr(work, "\\");
+    int last_backslash_pos = PATH_BACKSLASH_IS_SEPARATOR ? string_rfind_cstr(work, "\\") : -1;
 
     /* Use whichever is later */
     int last_sep_pos = -1;
@@ -6848,7 +7070,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Print the basename */
-    printf("%s\n", string_cstr(base));
+    fprintf(out, "%s\n", string_cstr(base));
 
     string_destroy(&base);
     string_destroy(&work);
@@ -6873,41 +7095,23 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
-int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
+/* The directory portion of a pathname, by the algorithm of POSIX dirname.
+ * Shared by dirname and miga_dirnamevar. Caller frees the result. */
+static string_t *path_dirname(const string_t *path)
 {
-    Expects_not_null(frame);
-    Expects_not_null(args);
-
-    int argc = strlist_size(args);
-
-    /* Usage check */
-    if (argc != 2)
-    {
-        // frame_set_error_printf(frame, "dirname: usage: dirname string");
-        fprintf(stderr, "dirname: usage: dirname string\n");
-        return 2;
-    }
-
-    const string_t *path_arg = strlist_at(args, 1);
-
-    log_debug("dirname: path_arg %s", string_cstr(path_arg));
-
     /* Handle empty string */
-    if (!path_arg || string_empty(path_arg))
-    {
-        printf(".\n");
-        return 0;
-    }
+    if (string_empty(path))
+        return string_create_from_cstr(".");
 
     /* Make a working copy */
-    string_t *work = string_create_from(path_arg);
+    string_t *work = string_create_from(path);
     int len = string_length(work);
 
     /* Remove trailing slashes */
     while (len > 1)
     {
         char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
+        if (is_path_separator(last))
         {
             string_pop_back(work);
             len--;
@@ -6922,26 +7126,24 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     if (len == 1)
     {
         char first = string_at(work, 0);
-        if (first == '/' || first == '\\')
+        if (is_path_separator(first))
         {
-            printf("/\n");
             string_destroy(&work);
-            return 0;
+            return string_create_from_cstr("/");
         }
     }
 
     /* If no slashes, return "." */
-    int has_slash_pos = string_find_first_of_cstr(work, "/\\");
+    int has_slash_pos = string_find_first_of_cstr(work, PATH_BACKSLASH_IS_SEPARATOR ? "/\\" : "/");
     if (has_slash_pos < 0)
     {
-        printf(".\n");
         string_destroy(&work);
-        return 0;
+        return string_create_from_cstr(".");
     }
 
     /* Find last slash */
     int last_slash_pos = string_rfind_cstr(work, "/");
-    int last_backslash_pos = string_rfind_cstr(work, "\\");
+    int last_backslash_pos = PATH_BACKSLASH_IS_SEPARATOR ? string_rfind_cstr(work, "\\") : -1;
 
     /* Use whichever is later */
     int last_sep_pos = -1;
@@ -6963,7 +7165,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     while (len > 1)
     {
         char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
+        if (is_path_separator(last))
         {
             string_pop_back(work);
             len--;
@@ -6975,16 +7177,50 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* If we ended up with empty string or only slashes, return "/" */
-    if (len == 0 || (len == 1 && (string_at(work, 0) == '/' || string_at(work, 0) == '\\')))
+    if (len == 0 || (len == 1 && is_path_separator(string_at(work, 0))))
     {
-        printf("/\n");
+        string_destroy(&work);
+        return string_create_from_cstr("/");
     }
-    else
+    return work;
+}
+
+int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
+{
+    Expects_not_null(frame);
+    Expects_not_null(args);
+
+    int argc = strlist_size(args);
+
+    /* dirname has no options; "--" ends them (XCU 12.2 guideline 10) */
+    int opnd = 1;
+    if (argc > 1)
     {
-        printf("%s\n", string_cstr(work));
+        const char *a1 = string_cstr(strlist_at(args, 1));
+        if (strcmp(a1, "--") == 0)
+            opnd = 2;
+        else if (a1[0] == '-' && a1[1] != '\0')
+        {
+            fprintf(stderr, "dirname: %s: invalid option\n", a1);
+            return 2;
+        }
     }
 
-    string_destroy(&work);
+    /* Usage check */
+    if (argc - opnd != 1)
+    {
+        fprintf(stderr, "dirname: usage: dirname string\n");
+        return 2;
+    }
+
+    const string_t *path_arg = strlist_at(args, opnd);
+
+    log_debug("dirname: path_arg %s", string_cstr(path_arg));
+
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
+    string_t *dir = path_dirname(path_arg);
+    fprintf(out, "%s\n", string_cstr(dir));
+    string_destroy(&dir);
     return 0;
 }
 
@@ -7005,6 +7241,31 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
  *   miga_dirnamevar mydir /                -> sets mydir="/"
  * ============================================================================
  */
+
+/* Assign the result of a miga_*var utility to the variable NAME and report a
+ * failure as the utility NAME_OF_UTILITY. Returns the utility's exit status:
+ * 0, 1 for a readonly variable, 2 for a name that is not a valid identifier. */
+static int miga_assign_var(miga_frame_t *frame, const char *utility, const string_t *name,
+                           const string_t *value)
+{
+    switch (frame_set_persistent_variable(frame, name, value))
+    {
+    case MIGA_VAR_STATUS_OK:
+        return 0;
+    case MIGA_VAR_STATUS_READ_ONLY:
+        fprintf(stderr, "%s: %s: is read only\n", utility, string_cstr(name));
+        return 1;
+    case MIGA_VAR_STATUS_VALUE_TOO_LONG:
+        fprintf(stderr, "%s: %s: value too long\n", utility, string_cstr(name));
+        return 1;
+    case MIGA_VAR_STATUS_NOT_FOUND:
+    case MIGA_VAR_STATUS_EMPTY_NAME:
+    case MIGA_VAR_STATUS_INVALID_NAME:
+    default:
+        fprintf(stderr, "%s: %s: not a valid identifier\n", utility, string_cstr(name));
+        return 2;
+    }
+}
 
 int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
 {
@@ -7031,100 +7292,10 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    /* Handle empty path string - dirname of empty is "." */
-    if (!path_arg || string_empty(path_arg))
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), ".");
-        return 0;
-    }
-
-    /* Make a working copy */
-    string_t *work = string_create_from(path_arg);
-    int len = string_length(work);
-
-    /* Remove trailing slashes */
-    while (len > 1)
-    {
-        char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
-        {
-            string_pop_back(work);
-            len--;
-        }
-        else
-        {
-            break;
-        }
-    }
-
-    /* If only slashes remain, result is "/" */
-    if (len == 1)
-    {
-        char first = string_at(work, 0);
-        if (first == '/' || first == '\\')
-        {
-            frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), "/");
-            string_destroy(&work);
-            return 0;
-        }
-    }
-
-    /* If no slashes, result is "." */
-    int has_slash_pos = string_find_first_of_cstr(work, "/\\");
-    if (has_slash_pos < 0)
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), ".");
-        string_destroy(&work);
-        return 0;
-    }
-
-    /* Find last slash */
-    int last_slash_pos = string_rfind_cstr(work, "/");
-    int last_backslash_pos = string_rfind_cstr(work, "\\");
-
-    /* Use whichever is later */
-    int last_sep_pos = -1;
-    if (last_slash_pos > last_backslash_pos)
-        last_sep_pos = last_slash_pos;
-    else if (last_backslash_pos > last_slash_pos)
-        last_sep_pos = last_backslash_pos;
-    else
-        last_sep_pos = last_slash_pos; /* Both are -1 or equal */
-
-    /* Remove everything after the last slash */
-    if (last_sep_pos >= 0)
-    {
-        string_resize(work, last_sep_pos);
-        len = last_sep_pos;
-    }
-
-    /* Remove trailing slashes again */
-    while (len > 1)
-    {
-        char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
-        {
-            string_pop_back(work);
-            len--;
-        }
-        else
-        {
-            break;
-        }
-    }
-
-    /* If we ended up with empty string or only slashes, result is "/" */
-    if (len == 0 || (len == 1 && (string_at(work, 0) == '/' || string_at(work, 0) == '\\')))
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), "/");
-    }
-    else
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), string_cstr(work));
-    }
-
-    string_destroy(&work);
-    return 0;
+    string_t *dir = path_dirname(path_arg);
+    int status = miga_assign_var(frame, "miga_dirnamevar", varname_arg, dir);
+    string_destroy(&dir);
+    return status;
 }
 
 /* ============================================================================
@@ -7151,309 +7322,6 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
-/* Helper: Process a single format specifier and append to output string */
-static int printfvar_process_format(string_t *output, const char **fmt, const char *arg,
-                                    int *stop_output)
-{
-    const char *f = *fmt;
-    int width = 0;
-    int precision = -1;
-    int left_justify = 0;
-    int zero_pad = 0;
-    int has_precision = 0;
-    char buf[256];
-
-    *stop_output = 0;
-
-    /* Skip % */
-    f++;
-
-    /* Parse flags */
-    while (*f == '-' || *f == '0' || *f == ' ' || *f == '+' || *f == '#')
-    {
-        if (*f == '-')
-            left_justify = 1;
-        if (*f == '0')
-            zero_pad = 1;
-        f++;
-    }
-
-    /* Parse width */
-    if (*f >= '0' && *f <= '9')
-    {
-        width = printf_parse_number(&f);
-    }
-
-    /* Parse precision */
-    if (*f == '.')
-    {
-        f++;
-        has_precision = 1;
-        precision = printf_parse_number(&f);
-    }
-
-    /* Get conversion specifier */
-    char spec = *f;
-    if (spec)
-        f++;
-
-    *fmt = f;
-
-    /* Process conversion */
-    switch (spec)
-    {
-    case 'b': /* String with backslash escapes */
-    {
-        string_t *processed = printf_process_escapes(arg, stop_output);
-        const char *processed_str = string_cstr(processed);
-        if (width > 0)
-        {
-            int len = (int)strlen(processed_str);
-            int pad = width - len;
-            if (pad > 0)
-            {
-                if (left_justify)
-                {
-                    string_append_cstr(output, processed_str);
-                    for (int i = 0; i < pad; i++)
-                        string_append_char(output, ' ');
-                }
-                else
-                {
-                    for (int i = 0; i < pad; i++)
-                        string_append_char(output, ' ');
-                    string_append_cstr(output, processed_str);
-                }
-            }
-            else
-            {
-                string_append_cstr(output, processed_str);
-            }
-        }
-        else
-        {
-            string_append_cstr(output, processed_str);
-        }
-        string_destroy(&processed);
-        break;
-    }
-
-    case 'c': /* Character */
-    {
-        int c = arg && *arg ? (unsigned char)*arg : 0;
-        if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*c", width, c);
-            else
-                snprintf(buf, sizeof(buf), "%*c", width, c);
-            string_append_cstr(output, buf);
-        }
-        else
-        {
-            string_append_char(output, (char)c);
-        }
-        break;
-    }
-
-    case 'd':
-    case 'i': /* Signed decimal */
-    {
-        long val = arg && *arg ? strtol(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*ld", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*ld", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*ld", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*ld", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*ld", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%ld", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'u': /* Unsigned decimal */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lu", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lu", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lu", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lu", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lu", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lu", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'o': /* Octal */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lo", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lo", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lo", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lo", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lo", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lo", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'x': /* Hexadecimal lowercase */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lx", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lx", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lx", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lx", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lx", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lx", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'X': /* Hexadecimal uppercase */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lX", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lX", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lX", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lX", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lX", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lX", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 's': /* String */
-    {
-        const char *str = arg ? arg : "";
-        int len = (int)strlen(str);
-
-        /* Apply precision (max chars) */
-        if (has_precision && precision < len)
-        {
-            len = precision;
-        }
-
-        if (width > 0)
-        {
-            int pad = width - len;
-            if (left_justify)
-            {
-                for (int i = 0; i < len; i++)
-                    string_append_char(output, str[i]);
-                for (int i = 0; i < pad; i++)
-                    string_append_char(output, ' ');
-            }
-            else
-            {
-                for (int i = 0; i < pad; i++)
-                    string_append_char(output, ' ');
-                for (int i = 0; i < len; i++)
-                    string_append_char(output, str[i]);
-            }
-        }
-        else
-        {
-            for (int i = 0; i < len; i++)
-                string_append_char(output, str[i]);
-        }
-        break;
-    }
-
-    case '%': /* Literal % */
-        string_append_char(output, '%');
-        break;
-
-    default:
-        /* Unknown specifier - append as-is */
-        string_append_char(output, '%');
-        if (spec)
-            string_append_char(output, spec);
-        return 1; /* Error */
-    }
-
-    return 0;
-}
-
 int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
@@ -7477,136 +7345,24 @@ int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    const char *format = string_cstr(strlist_at(args, 2));
-    int arg_index = 3; /* Start of actual arguments */
-    int stop_output = 0;
-
-    /* Create output buffer */
-    string_t *output = string_create();
-
-    /* Process format string */
-    while (!stop_output)
+    /* Format exactly as printf does, into a string */
+    printf_sink_t sink = {NULL, string_create(), false};
+    bool bad_format;
+    int status = printf_run(frame, &sink, args, 2, "miga_printfvar", &bad_format);
+    if (bad_format)
     {
-        const char *f = format;
-        int format_used = 0;
-
-        while (*f && !stop_output)
-        {
-            if (*f == '%' && *(f + 1))
-            {
-                /* Get next argument (or empty string if no more args) */
-                const char *arg = "";
-                if (arg_index < argc)
-                {
-                    arg = string_cstr(strlist_at(args, arg_index));
-                    arg_index++;
-                    format_used = 1;
-                }
-                else if (format_used)
-                {
-                    /* No more arguments, use empty/zero defaults */
-                    arg = "";
-                }
-                else
-                {
-                    /* First pass through format, no arguments yet */
-                    arg = "";
-                }
-
-                int err = printfvar_process_format(output, &f, arg, &stop_output);
-                if (err)
-                {
-                    frame_set_error_printf(frame, "miga_printfvar: invalid format");
-                    string_destroy(&output);
-                    return 1;
-                }
-            }
-            else if (*f == '\\' && *(f + 1))
-            {
-                /* Process escape sequences in format string */
-                f++;
-                switch (*f)
-                {
-                case 'a':
-                    string_append_char(output, '\a');
-                    break;
-                case 'b':
-                    string_append_char(output, '\b');
-                    break;
-                case 'c':
-                    stop_output = 1;
-                    break;
-                case 'e':
-                    string_append_char(output, '\033');
-                    break;
-                case 'f':
-                    string_append_char(output, '\f');
-                    break;
-                case 'n':
-                    string_append_char(output, '\n');
-                    break;
-                case 'r':
-                    string_append_char(output, '\r');
-                    break;
-                case 't':
-                    string_append_char(output, '\t');
-                    break;
-                case 'v':
-                    string_append_char(output, '\v');
-                    break;
-                case '\\':
-                    string_append_char(output, '\\');
-                    break;
-                case '0': /* Octal */
-                {
-                    int val = 0;
-                    int count = 0;
-                    f++;
-                    while (count < 3 && *f >= '0' && *f <= '7')
-                    {
-                        val = val * 8 + (*f - '0');
-                        f++;
-                        count++;
-                    }
-                    f--;
-                    string_append_char(output, (char)val);
-                    break;
-                }
-                default:
-                    string_append_char(output, *f);
-                    break;
-                }
-                f++;
-            }
-            else
-            {
-                string_append_char(output, *f);
-                f++;
-            }
-        }
-
-        /* If we used arguments, check if there are more to process */
-        if (format_used && arg_index < argc)
-        {
-            /* Reuse format string with remaining arguments */
-            continue;
-        }
-        else
-        {
-            /* Done */
-            break;
-        }
+        /* an invalid format: assign nothing */
+        string_destroy(&sink.str);
+        return status;
     }
 
-    /* Assign result to variable */
-    frame_set_persistent_variable(frame, varname_arg, output);
-
-    string_destroy(&output);
-    return 0;
+    int assign_status = miga_assign_var(frame, "miga_printfvar", varname_arg, sink.str);
+    string_destroy(&sink.str);
+    return assign_status ? assign_status : status;
 }
 
 /* ==========================================================================
- * miga_cat - Print contents of a file line by line
+ * miga_cat - Copy the contents of a file to standard output
  * Usage: miga_cat filename
  * ==========================================================================
  */
@@ -7614,7 +7370,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
-
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     int argc = strlist_size(args);
     if (argc != 2)
@@ -7623,8 +7379,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    const string_t *filename_arg = strlist_at(args, 1);
-    const char *filename = string_cstr(filename_arg);
+    const char *filename = string_cstr(strlist_at(args, 1));
 
     FILE *fp = fopen(filename, "r");
     if (!fp)
@@ -7633,13 +7388,25 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
         return 1;
     }
 
+    /* Copy bytes, not lines, so that NUL bytes and long lines survive */
+    int status = 0;
     char buf[4096];
-    while (fgets(buf, sizeof(buf), fp))
+    size_t n;
+    errno = 0;
+    while ((n = fread(buf, 1, sizeof buf, fp)) > 0)
     {
-        fputs(buf, stdout);
+        if (fwrite(buf, 1, n, out) != n)
+            break;
+    }
+    if (ferror(fp))
+    {
+        fprintf(stderr, "miga_cat: %s: read error: %s\n", filename,
+                strerror(errno ? errno : EIO));
+        status = 1;
     }
     fclose(fp);
-    return 0;
+
+    return status;
 }
 
 /* ============================================================================

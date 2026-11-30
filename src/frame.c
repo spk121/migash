@@ -267,6 +267,30 @@ string_t *frame_get_ps2(miga_frame_t *frame)
     return string_create_from_cstr("> ");
 }
 
+/* Map a variable store error to the public status code */
+static miga_var_status_t var_status_from_store(var_store_error_t err)
+{
+    switch (err)
+    {
+    case VAR_STORE_ERROR_NONE:
+        return MIGA_VAR_STATUS_OK;
+    case VAR_STORE_ERROR_NOT_FOUND:
+        return MIGA_VAR_STATUS_NOT_FOUND;
+    case VAR_STORE_ERROR_READ_ONLY:
+        return MIGA_VAR_STATUS_READ_ONLY;
+    case VAR_STORE_ERROR_EMPTY_NAME:
+        return MIGA_VAR_STATUS_EMPTY_NAME;
+    case VAR_STORE_ERROR_NAME_TOO_LONG:
+    case VAR_STORE_ERROR_NAME_STARTS_WITH_DIGIT:
+    case VAR_STORE_ERROR_NAME_INVALID_CHARACTER:
+        return MIGA_VAR_STATUS_INVALID_NAME;
+    case VAR_STORE_ERROR_VALUE_TOO_LONG:
+        return MIGA_VAR_STATUS_VALUE_TOO_LONG;
+    default:
+        return MIGA_VAR_STATUS_INVALID_NAME;
+    }
+}
+
 miga_var_status_t frame_set_variable(miga_frame_t *frame, const string_t *name,
                                      const string_t *value)
 {
@@ -300,18 +324,7 @@ miga_var_status_t frame_set_variable(miga_frame_t *frame, const string_t *name,
 
     var_store_error_t internal_result = variable_store_add(vars, name, value, exported, read_only);
 
-    /* Map internal error codes to public error codes */
-    switch (internal_result)
-    {
-    case VAR_STORE_ERROR_NONE:
-        return MIGA_VAR_STATUS_OK;
-    case VAR_STORE_ERROR_READ_ONLY:
-        return MIGA_VAR_STATUS_READ_ONLY;
-    case VAR_STORE_ERROR_NOT_FOUND:
-        return MIGA_VAR_STATUS_NOT_FOUND;
-    default:
-        return MIGA_VAR_STATUS_OK;
-    }
+    return var_status_from_store(internal_result);
 }
 
 miga_var_status_t frame_set_variable_cstr(miga_frame_t *frame, const char *name, const char *value)
@@ -361,17 +374,7 @@ miga_var_status_t frame_set_persistent_variable(miga_frame_t *frame, const strin
 
     var_store_error_t internal_result = variable_store_add(vars, name, value, exported, read_only);
 
-    switch (internal_result)
-    {
-    case VAR_STORE_ERROR_NONE:
-        return MIGA_VAR_STATUS_OK;
-    case VAR_STORE_ERROR_READ_ONLY:
-        return MIGA_VAR_STATUS_READ_ONLY;
-    case VAR_STORE_ERROR_NOT_FOUND:
-        return MIGA_VAR_STATUS_NOT_FOUND;
-    default:
-        return MIGA_VAR_STATUS_OK;
-    }
+    return var_status_from_store(internal_result);
 }
 
 miga_var_status_t frame_set_persistent_variable_cstr(miga_frame_t *frame, const char *name,
@@ -398,15 +401,7 @@ miga_var_status_t frame_set_variable_exported(miga_frame_t *frame, const string_
 
     var_store_error_t internal_result =
         variable_store_set_exported(frame->variables, name, exported);
-    switch (internal_result)
-    {
-    case VAR_STORE_ERROR_NONE:
-        return MIGA_VAR_STATUS_OK;
-    case VAR_STORE_ERROR_NOT_FOUND:
-        return MIGA_VAR_STATUS_NOT_FOUND;
-    default:
-        return MIGA_VAR_STATUS_OK;
-    }
+    return var_status_from_store(internal_result);
 }
 
 miga_export_status_t frame_export_variable(miga_frame_t *frame, const string_t *name,
@@ -535,15 +530,7 @@ miga_var_status_t frame_set_variable_readonly(miga_frame_t *frame, const string_
 
     var_store_error_t internal_result =
         variable_store_set_read_only(frame->variables, name, readonly);
-    switch (internal_result)
-    {
-    case VAR_STORE_ERROR_NONE:
-        return MIGA_VAR_STATUS_OK;
-    case VAR_STORE_ERROR_NOT_FOUND:
-        return MIGA_VAR_STATUS_NOT_FOUND;
-    default:
-        return MIGA_VAR_STATUS_OK;
-    }
+    return var_status_from_store(internal_result);
 }
 
 miga_var_status_t frame_unset_variable(miga_frame_t *frame, const string_t *name)

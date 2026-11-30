@@ -139,6 +139,7 @@ typedef enum miga_var_status_t
     MIGA_VAR_STATUS_READ_ONLY,
     MIGA_VAR_STATUS_EMPTY_NAME,
     MIGA_VAR_STATUS_INVALID_NAME,
+    MIGA_VAR_STATUS_VALUE_TOO_LONG,
 } miga_var_status_t;
 
 MIGA_EXTERN_C_END
