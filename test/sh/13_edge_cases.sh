@@ -476,4 +476,13 @@ st=$?
 case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
 assert_eq "ok" "$r" "a lone ! fails without crashing"
 
+# A shell error in a function body (here a readonly assignment, a special
+# builtin error) ends a non-interactive shell, as it would outside a function
+result=$($SH -c 'readonly r=0; f() { r=1; echo no; }; f; echo after' 2>/dev/null; echo "st=$?")
+case $result in st=0|*no*|*after*) r="$result" ;; *) r=ok ;; esac
+assert_eq "ok" "$r" "an error in a function body is not ignored"
+result=$($SH -c 'f() { echo ${x?unset}; echo no; }; f; echo after' 2>/dev/null; echo "st=$?")
+case $result in st=0|*no*|*after*) r="$result" ;; *) r=ok ;; esac
+assert_eq "ok" "$r" "an expansion error in a function body is not ignored"
+
 finish_tests

@@ -804,6 +804,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 exec_frame_execute_function_body(frame, func_body, func_args, func_redirs);
             func_store_end_call(defining_store);
             cmd_exit_status = func_result.exit_status;
+            /* A shell error in the body (a readonly assignment, an expansion
+             * error, nesting too deep, ...) is an error of the call too */
+            if (func_result.status == MIGA_EXEC_STATUS_ERROR)
+                status = MIGA_EXEC_STATUS_ERROR;
 
             /* 'exit' inside the function: keep unwinding past the caller */
             if (func_result.flow == MIGA_FRAME_FLOW_TOP)
