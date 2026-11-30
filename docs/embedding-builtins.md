@@ -21,13 +21,39 @@ All builtins are registered **before the interpreter is launched**: between
 take effect from the next command lookup, but registration before launch is
 the supported, documented path.
 
+## Concept of operations
+
+The documented way to embed migash, and the only one the reference
+documentation will describe:
+
+1. **Create** an executor and configure it (shell name, provider name,
+   options).
+2. **Define** new regular builtins, override or disable regular migash
+   builtins.
+3. **Launch** the interpreter (`exec_setup_noninteractive()` or
+   `exec_setup_interactive()`).
+4. **Send input** by function call: a script or command string
+   (`exec_execute_command_string()`), or, for a REPL, one line at a time
+   (`exec_execute_command_string_partial()`).
+5. **Gather output** by function call: the standard output, standard error
+   and exit status of what ran come back to the host as data (see "Input and
+   output by function call"), rather than through the process's stdin,
+   stdout and stderr.
+6. **Destroy** the executor.
+
+The other public headers (and the headers under `src/`) stay reachable; an
+embedding program that reaches into the interpreter's internals is not
+prevented from doing so, but that is unsupported and undocumented.
+
 ## Decisions
 
-1. **Special builtins cannot be overridden.** Defining, replacing, disabling
-   or unregistering a POSIX special builtin (`break : continue . eval exec
-   exit export readonly return set shift times trap unset`) is an error. A
-   host can override and disable regular builtins only. Host builtins are
-   regular builtins.
+1. **Special builtins cannot be overridden, and there are no new ones.**
+   Defining, replacing, disabling or unregistering a POSIX special builtin
+   (`break : continue . eval exec exit export readonly return set shift times
+   trap unset`) is an error. A host can add new regular builtins and override
+   or disable the regular migash builtins; it cannot define a special builtin.
+   `nobuiltins` removes the regular migash builtins and keeps the special
+   ones, since a shell without `exit`, `set` or `trap` is not a POSIX shell.
 2. **The migash-only builtins stay in** (`miga_cat`, `miga_printfvar`,
    `miga_dirnamevar`, `ls`). A host that does not want one disables it like
    any other regular builtin.
@@ -42,7 +68,12 @@ the supported, documented path.
      shared types go in `type_pub.h`.
    - `include/libmigash.h` is the one header an embedding program includes;
      it re-exports the public headers.
-   - A header is public API unless its name contains `internal` or `priv`.
+   - A header is public unless its name contains `internal` or `priv`. No
+     effort goes into sorting the rest: nothing stops an embedding program
+     from using internals, but the documentation describes only the concept
+     of operations above.
+6. **Input and output go through function calls.** The host sends commands
+   and receives their output and status as data.
 
 ## What exists today
 
@@ -94,13 +125,10 @@ free.
    host's `help`).
 8. **No versioning.** Nothing lets a host built against one libmigash detect
    an incompatible one.
-9. **Header visibility does not yet follow decision 5.** Only
-   `src/exec_types_internal.h` and `src/lexer_priv_t.h` are marked private;
-   by the naming rule the other 44 headers in `src/` would be public, among
-   them `builtin_store.h`, which declares the store's internals. Each needs
-   either a deliberate decision to make it public (and installation with the
-   others) or a rename to `*_internal.h`. This document only needs it for
-   `builtin_store.h`.
+9. **No way to gather output by function call.** Commands write to the
+   process's descriptors 1 and 2; a host gets the exit status from
+   `exec_execute_command_string()` but must arrange redirections itself to see
+   the output (decision 6).
 
 ## Proposed API
 
@@ -244,8 +272,67 @@ MIGA_API FILE *frame_stdout(miga_frame_t *frame);
 MIGA_API FILE *frame_stderr(miga_frame_t *frame);
 ```
 
-`builtin_stdin/stdout/stderr()` become internal wrappers of these, and the
-rest of `builtin_store.h` moves to `builtin_store_internal.h` (gap 9).
+`builtin_stdin/stdout/stderr()` become wrappers of these.
+
+### `exec.h`: input and output by function call
+
+```c
+typedef enum exec_capture_flags_t
+{
+    EXEC_CAPTURE_NONE   = 0,
+    EXEC_CAPTURE_STDOUT = 1 << 0,
+    EXEC_CAPTURE_STDERR = 1 << 1,
+    EXEC_CAPTURE_BOTH   = EXEC_CAPTURE_STDOUT | EXEC_CAPTURE_STDERR,
+} exec_capture_flags_t;
+
+typedef struct exec_capture_t
+{
+    miga_exec_status_t status; /* as from exec_execute_command_string() */
+    int exit_status;           /* $? after the commands */
+    string_t *out;             /* captured standard output, or NULL */
+    string_t *err;             /* captured standard error, or NULL */
+} exec_capture_t;
+
+/* Run COMMAND in the shell's own environment (assignments, cd, functions and
+ * traps persist, unlike a command substitution), with standard input read
+ * from INPUT (NULL: an empty input) and the streams named by FLAGS collected
+ * into RESULT. Streams not captured go where they would otherwise go. */
+MIGA_API miga_exec_status_t exec_execute_command_string_captured(miga_exec_t *executor,
+                                                                 const char *command,
+                                                                 const char *input,
+                                                                 unsigned flags,
+                                                                 exec_capture_t *result);
+
+/* The REPL form: one line, as exec_execute_command_string_partial(); a line
+ * that leaves the command incomplete returns MIGA_EXEC_STATUS_INCOMPLETE and
+ * captures nothing yet. */
+MIGA_API miga_exec_status_t exec_execute_line_captured(miga_exec_t *executor, const char *line,
+                                                       unsigned flags, exec_capture_t *result);
+
+MIGA_API void exec_capture_clear(exec_capture_t *result);
+
+/* For a host with its own event loop: descriptors (POSIX, UCRT) the
+ * interpreter uses as its standard input, output and error for every
+ * execution call (-1: leave that one alone). They are put in place for the
+ * duration of each call and the originals restored afterwards. */
+MIGA_API bool exec_set_standard_fds(miga_exec_t *executor, int in_fd, int out_fd, int err_fd);
+```
+
+How capture works:
+
+- **POSIX and UCRT:** for the duration of the call, descriptors 0, 1 and 2
+  are pointed at temporary files (`tmpfile()`; input written to one first),
+  and restored afterwards; the captured files are read back into `out` and
+  `err`. Files rather than pipes, so that a command producing a lot of output
+  cannot block on a pipe nobody is reading. Builtins and external commands
+  alike are captured.
+- **ISO C:** the frame's `FILE *` slots are pointed at temporary files, so
+  builtins (which write through `frame_stdout()`) are captured; an external
+  command run with `system()` writes to the real stdout and is not.
+- A background job started during the call keeps the temporary descriptors;
+  what it writes after the call returns is not captured.
+- Job control is off during a captured call: there is no terminal to give to
+  a foreground job.
 
 ## How it fits together
 
@@ -308,9 +395,19 @@ exec_disable_builtin(ex, "ulimit");      /* regular: allowed */
 
 exec_setup_noninteractive(ex);           /* or exec_setup_interactive() */
 
-/* extension language: */
-exec_execute_command_string(ex, script_text);
-/* or a REPL: exec_execute_command_string_partial(ex, line, ...) in the host's loop */
+/* extension language: send a script, get its output and status back */
+exec_capture_t r;
+exec_execute_command_string_captured(ex, script_text, NULL, EXEC_CAPTURE_BOTH, &r);
+app_show(string_cstr(r.out), string_cstr(r.err), r.exit_status);
+exec_capture_clear(&r);
+
+/* or a REPL: in the host's loop, one line at a time */
+while (app_read_line(&line, prompt_for(ex)))
+    if (exec_execute_line_captured(ex, line, EXEC_CAPTURE_BOTH, &r) != MIGA_EXEC_STATUS_INCOMPLETE)
+    {
+        app_show(string_cstr(r.out), string_cstr(r.err), r.exit_status);
+        exec_capture_clear(&r);
+    }
 
 exec_destroy(&ex);                       /* calls the free callbacks */
 exec_library_shutdown();
@@ -368,28 +465,30 @@ Each step is a separate, testable change.
    `exec_unregister_builtin()` refuse special builtins. Add a ctest that links
    a small host against the library, overrides `echo` before setup, checks
    that the override runs, and checks that replacing `exit` fails.
-2. **Public streams:** `frame_stdin/stdout/stderr`; move the rest of
-   `builtin_store.h` to `builtin_store_internal.h`.
+2. **Public streams:** `frame_stdin/stdout/stderr`.
 3. **Extended definitions:** `miga_builtin_def_t`, `exec_define_builtin[s]`,
    status codes, name validation, user data and free callbacks (called on
    replace, remove and `exec_destroy`).
-4. **Disable / restore**, and `nobuiltins` in terms of the migash table.
+4. **Disable / restore**, and `nobuiltins` in terms of the migash table
+   (keeping the special builtins).
 5. **Provider names in `type` and `command -V`.**
 6. **Wrappers and listing:** `exec_get_default_builtin`,
    `exec_call_default_builtin`, `exec_for_each_builtin`.
 7. **Library and version:** `exec_library_init/shutdown`,
    `exec_builtin_api_version`.
-8. **An example host** under `examples/embed/` (an extension-language use
+8. **Input and output by function call:**
+   `exec_execute_command_string_captured`, `exec_execute_line_captured`,
+   `exec_set_standard_fds`.
+9. **An example host** under `examples/embed/` (an extension-language use
    and a minimal REPL), built and run by ctest, and this document turned into
    reference documentation.
 
 ## Open questions
 
-1. Should a host be able to define **new special builtins** (not overriding
-   POSIX ones)? This sketch says no: host builtins are regular. Allowing it
-   would let a host builtin's errors end a non-interactive shell and its
-   prefix assignments persist.
-2. Should `nobuiltins` keep the special builtins, as proposed, or remove
-   everything as it does today?
-3. Header visibility (gap 9) for the rest of `src/`: decide per header, or
-   rename the internal ones in one sweep?
+1. Is capture to temporary files acceptable, or should output also be
+   delivered incrementally (a callback receiving data as it is written)? That
+   needs pipes read while commands run, which the executor's waits would have
+   to service; `exec_set_standard_fds()` covers a host that wants to read as
+   output arrives.
+2. Should standard input default to an empty input (as proposed) or to the
+   process's standard input when INPUT is NULL?
