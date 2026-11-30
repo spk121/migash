@@ -25,7 +25,9 @@ settled, and the implementation is incomplete and certainly has defects.
   as a customised migash through `exec_shell_main()`. POSIX special builtins
   cannot be replaced. See `docs/embedding-builtins.md` and
   `examples/embed/myshell.c`.
-- Installs headers under `include/migash/` and a `migash.pc` for pkg-config.
+- Installs headers under `include/migash/` and a `migash.pc` for pkg-config;
+  the library is `libmigash.so.0`, and `MIGA_VERSION` in `miga/migaconf.h`
+  gives its version (`migash --version` prints it too).
 
 ### Known limitations
 
