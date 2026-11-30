@@ -155,10 +155,10 @@ static void populate_special_variables(variable_store_t *store, const miga_frame
     snprintf(buf, sizeof(buf), "%d", frame->last_exit_status);
     variable_store_add_cstr(store, "?", buf, false, false);
 
-    /* $! - last background PID from frame */
-    if (frame->last_bg_pid > 0)
+    /* $! - last background PID (shell-wide) */
+    if (ex->last_background_pid_set)
     {
-        snprintf(buf, sizeof(buf), "%d", frame->last_bg_pid);
+        snprintf(buf, sizeof(buf), "%d", ex->last_background_pid);
         variable_store_add_cstr(store, "!", buf, false, false);
     }
 
@@ -1097,7 +1097,8 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             if (frame->policy && frame->policy->classification.is_background)
             {
                 int pid = GetProcessId((HANDLE)spawn_result);
-                frame->last_bg_pid = pid;
+                frame->executor->last_background_pid = pid;
+                frame->executor->last_background_pid_set = true;
                 if (frame->executor->jobs)
                 {
                     string_t *cmdline = string_create_from_cstr_list(argv, " ");

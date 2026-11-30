@@ -464,7 +464,6 @@ miga_frame_t *exec_frame_push(miga_frame_t *parent, exec_frame_type_t type, miga
     }
 
     frame->last_exit_status = parent ? parent->last_exit_status : 0;
-    frame->last_bg_pid = parent ? parent->last_bg_pid : 0;
 
     /* Control flow state */
     frame->pending_control_flow = MIGA_FRAME_FLOW_NORMAL;
@@ -574,7 +573,6 @@ miga_frame_t *exec_frame_create_top_level(miga_exec_t *exec)
     }
 
     frame->last_exit_status = exec->last_exit_status;
-    frame->last_bg_pid = exec->last_background_pid;
 
     frame->executor->top_frame = frame;
     frame->executor->current_frame = frame;
@@ -1230,7 +1228,10 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
             if (policy->classification.is_background)
             {
                 /* Background job: record and return immediately */
-                parent->last_bg_pid = pid;
+                /* $! belongs to the shell, not to the frame (a loop, a
+                 * function, a brace group) that started the job */
+                exec->last_background_pid = (int)pid;
+                exec->last_background_pid_set = true;
                 string_t *cmdline =
                     params ? strlist_join(params->command_args, " ") : string_create_from_cstr("");
                 int job_id = job_store_add(exec->jobs, cmdline, true /* is_background */);

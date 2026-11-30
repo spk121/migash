@@ -25,7 +25,7 @@ Every frame carries the state a shell execution environment has:
 | `traps` | trap actions |
 | `opt_flags` | `set -e`, `-u`, `-x`, ... |
 | `working_directory`, `umask` | cwd and file creation mask |
-| `last_exit_status`, `last_bg_pid` | `$?`, `$!` |
+| `last_exit_status` | `$?` (`$!` is shell-wide: `last_background_pid` on the executor) |
 | `pending_control_flow`, `pending_flow_depth` | a `return`, `break N`, `continue N` or `exit` that a builtin has raised and the enclosing code has not yet consumed |
 | `source_line`, `source_name` | `$LINENO` and the script name |
 

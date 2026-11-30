@@ -425,7 +425,6 @@ struct miga_frame_t
 #endif
     int loop_depth;       /* 0 if not in loop, else depth of nested loops */
     int last_exit_status; /* $? */
-    int last_bg_pid;      /* $! */
 
     /* Control flow state (set by builtins like return, break, continue) */
     miga_frame_flow_t pending_control_flow;

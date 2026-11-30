@@ -762,8 +762,8 @@ string_t *expand_special_param(const miga_frame_t *frame, const string_t *name)
         case '!':
             /* PID of last background job */
             /* Unset until a background job has been started */
-            if (frame && frame->last_bg_pid > 0)
-                return string_from_int(frame->last_bg_pid);
+            if (frame && frame->executor->last_background_pid_set)
+                return string_from_int(frame->executor->last_background_pid);
             return NULL;
 
         case '#':

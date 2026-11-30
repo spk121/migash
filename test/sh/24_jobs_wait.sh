@@ -140,4 +140,15 @@ st=143" "$result" "\$! is the background command's own process"
 result=$($SH -c '(sleep 5) & p=$!; sleep 0.2; ps -o comm= -p "$p"; kill "$p"; wait "$p"' 2>/dev/null)
 assert_eq "sleep" "$result" "\$! of a one-command subshell in the background is the command"
 
+# $! is set by an asynchronous list wherever it is started: in a loop, a
+# function, a brace group or an if
+result=$($SH -c 'for i in 1 2 3; do (exit $i) & done; wait $!; echo "$?"
+f() { (exit 9) & }; f; wait $!; echo "$?"
+{ (exit 4) & }; wait $!; echo "$?"
+if true; then (exit 5) & fi; wait $!; echo "$?"' 2>&1)
+assert_eq "3
+9
+4
+5" "$result" "\$! is set by a background job started in a compound command"
+
 finish_tests
