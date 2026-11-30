@@ -162,6 +162,12 @@ static string_t *quote_backslash(const string_t *value)
 
     for (int i = 0; i < len; i++) {
         char c = data[i];
+        if (c == '\n') {
+            /* backslash-newline would be read back as a line continuation
+             * and vanish: quote the newline instead */
+            string_append_cstr(quoted, "'\n'");
+            continue;
+        }
         if (needs_backslash_escape(c)) {
             string_append_char(quoted, '\\');
         }
