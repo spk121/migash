@@ -320,8 +320,8 @@ static void report_builtin_error(miga_frame_t *frame, int exit_status)
         return;
     }
     const string_t *msg = frame_get_error_message(frame);
-    fflush(stdout);
-    fprintf(stderr, "%s\n", string_cstr(msg));
+    fflush(builtin_stdout(frame));
+    fprintf(builtin_stderr(frame), "%s\n", string_cstr(msg));
     frame_clear_error(frame);
 }
 
