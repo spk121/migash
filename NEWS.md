@@ -16,6 +16,10 @@ settled, and the implementation is incomplete and certainly has defects.
   `set -e`, traps and signals (including in subshells), `wait` and `$!`, and
   the required and common optional builtins; conformance scripts live in
   `test/sh/` and run in the test suite.
+- `case` items may end in `;&` (POSIX.1-2024) to fall through to the next.
+- Runaway recursion and absurdly deep nesting are reported as errors instead
+  of overflowing the stack.
+- `migash --version` and `migash --help`.
 
 ### The library
 
@@ -25,6 +29,8 @@ settled, and the implementation is incomplete and certainly has defects.
   as a customised migash through `exec_shell_main()`. POSIX special builtins
   cannot be replaced. See `docs/embedding-builtins.md` and
   `examples/embed/myshell.c`.
+- Memory the library returns for the caller to free is freed with
+  `miga_free()` (or `string_destroy()` / `strlist_destroy()`), not `free()`.
 - Installs headers under `include/migash/` and a `migash.pc` for pkg-config;
   the library is `libmigash.so.0`, and `MIGA_VERSION` in `miga/migaconf.h`
   gives its version (`migash --version` prints it too).
@@ -35,7 +41,7 @@ The full list is in `docs/known-issues.md`.
 
 - A C API for supplying input and gathering output by function call (for a
   host-owned REPL or an extension language) is not designed yet.
-- Functions declared in `exec.h` and `frame.h` without an implementation are
-  hidden behind `#if 0` and are not part of this release.
 - One interpreter per process.
-- The UCRT and ISO C configurations are much less tested than POSIX.
+- The UCRT and ISO C configurations are less tested than POSIX: they run the
+  unit tests and a smoke test of the shell language, not the conformance
+  scripts.
