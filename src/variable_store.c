@@ -15,7 +15,10 @@
 
 // POSIX limits for variable names and values
 #define MAX_VAR_NAME_LENGTH 1024
-#define MAX_VAR_VALUE_LENGTH (128 * 1024) // 128KB
+/* POSIX sets no limit on the size of a value beyond available memory
+ * (x=$(cat file) is common); only guard against overflowing string_t's int
+ * lengths */
+#define MAX_VAR_VALUE_LENGTH (INT_MAX / 2)
 
 // Helper function to validate variable name according to POSIX rules
 static var_store_error_t validate_variable_name(const string_t *name)

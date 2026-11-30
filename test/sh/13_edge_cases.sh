@@ -378,4 +378,11 @@ assert_eq "after" "$result" "read gets the script line after it, from a file"
 result=$(printf 'cat\nfor cat\n' | $SH)
 assert_eq "for cat" "$result" "an external command reads the rest of the script input"
 
+
+# -----------------------------
+# Large values
+# -----------------------------
+big=$(yes 0123456789abcdef | head -n 20000)
+assert_eq "339999" "${#big}" "a command substitution larger than 128 KiB fits in a variable"
+
 finish_tests
