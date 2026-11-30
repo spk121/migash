@@ -196,4 +196,113 @@ assert_eq "0" "$?" "input of blank lines exits with status 0"
 result=$($SH -c 'echo $?')
 assert_eq "0" "$result" "\$? is 0 before any command has run"
 
+
+# -----------------------------
+# echo prints arguments that look like unknown options
+# -----------------------------
+assert_eq "-3" "$(echo $((-3)))" "echo prints a negative number"
+assert_eq "-x y" "$(echo -x y)" "echo prints an unknown option"
+assert_eq "-- a" "$(echo -- a)" "echo prints --"
+assert_eq "-" "$(echo -)" "echo prints a lone -"
+assert_eq "-nx" "$(echo -nx)" "echo prints -nx, which is not all option letters"
+assert_eq "ab" "$(echo -n a; echo b)" "echo -n still suppresses the newline"
+
+
+# -----------------------------
+# A command whose words all expand to nothing
+# -----------------------------
+result=$($SH -c 'true; $(false); echo $?' 2>&1)
+assert_eq "1" "$result" "a command that is only \$(false) has its status"
+result=$($SH -c 'false; $empty; echo $?' 2>&1)
+assert_eq "0" "$result" "a command that is only an empty expansion has status 0"
+result=$($SH -c 'v=1 $empty; echo $v' 2>&1)
+assert_eq "1" "$result" "assignments persist when no command name results"
+
+
+# -----------------------------
+# printf conversions
+# -----------------------------
+assert_eq " 3.14" "$(printf '%5.2f' 3.14159)" "printf %5.2f"
+assert_eq "1.000000e+03|0.5|1E-10" "$(printf '%e|%g|%G' 1e3 0.5 1e-10)" "printf %e %g %G"
+assert_eq "+5| 7|0xff" "$(printf '%+d|% d|%#x' 5 7 255)" "printf + space and # flags"
+assert_eq "65 16 8" "$(printf '%d %d %d' "'A" 0x10 010)" "printf numeric operands as C constants and 'c"
+assert_eq "100% a b" "$(printf '%d%% %s %s' 100 a b)" "printf %% uses no argument"
+printf '%d' 12abc >/dev/null 2>&1
+assert_eq "1" "$?" "printf reports an invalid number"
+
+
+# -----------------------------
+# A shell error inside a subshell fails the subshell
+# -----------------------------
+result=$($SH -c 'readonly r=1; (r=2); [ $? -ne 0 ] && echo fail' 2>/dev/null)
+assert_eq "fail" "$result" "assigning a readonly variable in a subshell"
+result=$($SH -c '(echo ${u?x}; echo no); [ $? -ne 0 ] && echo fail' 2>/dev/null)
+assert_eq "fail" "$result" "an expansion error in a subshell"
+result=$($SH -c 'readonly r=1; (r=2)' 2>&1 >/dev/null)
+assert_eq "nonempty" "${result:+nonempty}" "the error in a subshell is reported"
+
+
+# -----------------------------
+# Assigning an exported variable keeps it exported
+# -----------------------------
+result=$(MG_IMPORTED=a $SH -c 'MG_IMPORTED=b; sh -c "echo \$MG_IMPORTED"')
+assert_eq "b" "$result" "an imported variable stays in the environment after assignment"
+result=$($SH -c 'export MG_E=1; MG_E=2; sh -c "echo \$MG_E"')
+assert_eq "2" "$result" "an exported variable stays exported after assignment"
+result=$($SH -c 'export MG_E=1; read MG_E <<X
+r
+X
+sh -c "echo \$MG_E"')
+assert_eq "r" "$result" "read keeps a variable exported"
+result=$($SH -c 'export MG_E=1; for MG_E in f; do :; done; sh -c "echo \$MG_E"')
+assert_eq "f" "$result" "a for loop keeps its variable exported"
+result=$($SH -c 'export MG_E=1; MG_E=9 :; sh -c "echo \$MG_E"')
+assert_eq "9" "$result" "a prefix assignment to a special builtin keeps it exported"
+mgdir="$TMPDIR/migash_path_$$"
+mkdir -p "$mgdir"
+printf '#!/bin/sh\necho found\n' > "$mgdir/mg_path_cmd"
+chmod +x "$mgdir/mg_path_cmd"
+result=$($SH -c "PATH=$mgdir:\$PATH; mg_path_cmd" 2>&1)
+assert_eq "found" "$result" "a command is found in a directory added to PATH"
+rm -rf "$mgdir"
+
+
+# -----------------------------
+# PPID is the process ID of the shell's parent
+# -----------------------------
+$SH -c 'echo $PPID' > "$TMPDIR/migash_ppid_$$"
+read result < "$TMPDIR/migash_ppid_$$"
+rm -f "$TMPDIR/migash_ppid_$$"
+assert_eq "$$" "$result" "PPID of a child shell is this shell's PID"
+
+
+# -----------------------------
+# export -p and readonly -p write input the shell can read back
+# -----------------------------
+result=$($SH -c 'export MG_P=1; export -p' | grep MG_P)
+assert_eq "export MG_P='1'" "$result" "export -p lists exported variables"
+result=$($SH -c "export MG_Q=\"it's a b\"; eval \"\$(export -p | grep MG_Q)\"; echo \"\$MG_Q\"")
+assert_eq "it's a b" "$result" "export -p output can be read back"
+result=$($SH -c "readonly MG_R='x y'; readonly -p" | grep MG_R)
+assert_eq "readonly MG_R='x y'" "$result" "readonly -p quotes values"
+
+
+# -----------------------------
+# Redirections in a function definition apply on every call
+# -----------------------------
+fr_file="$TMPDIR/migash_fredir_$$"
+fr() { echo infunc; } > "$fr_file"
+fr
+assert_eq "infunc" "$(cat "$fr_file")" "output redirection of a function definition"
+fr_in() { cat; } < "$fr_file"
+assert_eq "infunc" "$(fr_in)" "input redirection of a function definition"
+rm -f "$fr_file"
+
+
+# -----------------------------
+# printf octal escapes
+# -----------------------------
+assert_eq "A0H1" "$(printf '\101\60\1101')" "printf format \\ddd takes one to three octal digits"
+assert_eq "A A H1" "$(printf '%b %b %b' '\0101' '\101' '\1101')" "printf %b \\0ddd and \\ddd"
+
 finish_tests

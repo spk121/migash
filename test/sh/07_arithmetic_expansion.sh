@@ -109,4 +109,33 @@ assert_eq "The sum is 4" "$result" "arithmetic in string"
 result="prefix$((1+1))suffix"
 assert_eq "prefix2suffix" "$result" "arithmetic adjacent to text"
 
+
+# An arithmetic error is an expansion error: a non-interactive shell exits
+SH="${TEST_SHELL:-sh}"
+$SH -c 'echo $((1/0)); echo after' >/dev/null 2>&1
+st=$?
+assert_eq "nonzero" "$([ $st -ne 0 ] && echo nonzero)" "division by zero ends the shell with a nonzero status"
+result=$($SH -c 'x=$((1%0)); echo after' 2>/dev/null)
+assert_eq "" "$result" "modulo by zero in an assignment ends the shell"
+result=$($SH -c 'echo $((1+)); echo after' 2>/dev/null)
+assert_eq "" "$result" "an arithmetic syntax error ends the shell"
+
+
+# Variable values are integer constants: octal and hexadecimal count
+x=010
+y=0x1f
+z=" 5 "
+assert_eq "8" "$((x))" "octal variable value"
+assert_eq "32" "$((y+1))" "hexadecimal variable value"
+assert_eq "10" "$((z*2))" "variable value with blanks around it"
+x=7
+: $((x+=1))
+assert_eq "8" "$x" "compound assignment reads the variable"
+
+
+# Results are not truncated to 32 bits
+assert_eq "2147483648" "$((2147483647 + 1))" "result above 2^31-1"
+x=3000000000
+assert_eq "3000000001" "$((x + 1))" "large variable value"
+
 finish_tests

@@ -231,6 +231,11 @@ struct miga_exec_t
     string_t *last_argument;
     bool last_argument_set;
 
+    /* getopts: position inside a group of options such as -ab, valid while
+     * OPTIND still has the value getopts_optind */
+    int getopts_optind;
+    int getopts_charpos;
+
     /* ─── Frame stack ─────────────────────────────────────────────────── */
 
     bool top_frame_initialized;

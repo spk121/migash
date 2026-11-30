@@ -305,11 +305,7 @@ static void set_parameter_value(miga_frame_t *frame, const string_t *name, const
     if (!frame || !name || !value)
         return;
 
-    variable_store_t *vars = exec_frame_get_variables(frame);
-    if (vars)
-    {
-        variable_store_add_cstr(vars, string_cstr(name), string_cstr(value), false, false);
-    }
+    frame_set_variable(frame, name, value);
 }
 
 /**
@@ -340,27 +336,199 @@ static string_t *expand_parts_to_string(miga_frame_t *frame, const part_list_t *
  * splitting. Inside a double-quoted expansion the word behaves as if it were
  * double-quoted itself.
  */
-static string_t *expand_text_as_dquoted(miga_frame_t *frame, const string_t *body);
+static string_t *expand_text_as_dquoted(miga_frame_t *frame, const string_t *body,
+                                        bool is_heredoc);
+static part_list_t *tilde_expand_parts(miga_frame_t *frame, const part_list_t *parts,
+                                       bool assignment);
+static string_t *expand_parts_to_pattern(miga_frame_t *frame, const part_list_t *parts);
+
+/* Characters that would end or split a word, or start a comment or an
+ * assignment, if the raw text of a ${name<op>word} word were lexed as it is,
+ * but that are ordinary characters inside the braces. */
+static bool is_braced_word_break(char c)
+{
+    return c != '\0' && strchr(" \t\n;&|<>()=#", c) != NULL;
+}
+
+/* Lex a piece of a braced word that holds no break characters (outside
+ * quotes and nested expansions) and append its parts to @p out. */
+static void append_lexed_segment(part_list_t *out, const char *text, int len)
+{
+    if (len <= 0)
+        return;
+    string_t *seg = string_create_from_cstr_len(text, len);
+    token_list_t *tokens = token_list_create();
+    lex_status_t st = lex_cstr_to_tokens(string_cstr(seg), tokens);
+    int ntok = token_list_size(tokens);
+    if (st == LEX_OK && ntok >= 1 && token_get_type(token_list_get(tokens, 0)) == TOKEN_WORD &&
+        (ntok == 1 || token_get_type(token_list_get(tokens, 1)) == TOKEN_EOF))
+    {
+        const part_list_t *parts = token_get_parts_const(token_list_get(tokens, 0));
+        for (int i = 0; i < part_list_size(parts); i++)
+            part_list_append(out, part_clone(part_list_get(parts, i)));
+    }
+    else
+    {
+        part_list_append(out, part_create_literal(seg));
+    }
+    token_list_destroy(&tokens);
+    string_destroy(&seg);
+}
+
+/**
+ * Turn the raw text of the word in ${name<op>word} into parts that remember
+ * how each piece was quoted, as if it were lexed as an ordinary word in which
+ * blanks and operator characters are not special.
+ */
+static part_list_t *lex_braced_word(const string_t *raw)
+{
+    part_list_t *out = part_list_create();
+    const char *t = string_cstr(raw);
+    int n = string_length(raw);
+    int seg = 0;   /* start of the segment not yet lexed */
+    int depth = 0; /* inside $( ), $(( )) or ${ } */
+    int i = 0;
+
+    while (i < n)
+    {
+        char c = t[i];
+        if (c == '\\')
+        {
+            i += 2;
+            continue;
+        }
+        if (c == '\'' || c == '`')
+        {
+            for (i++; i < n && t[i] != c; i++)
+                if (c == '`' && t[i] == '\\')
+                    i++;
+            i++;
+            continue;
+        }
+        if (c == '"')
+        {
+            for (i++; i < n && t[i] != '"'; i++)
+                if (t[i] == '\\')
+                    i++;
+            i++;
+            continue;
+        }
+        if (c == '$' && i + 1 < n && (t[i + 1] == '(' || t[i + 1] == '{'))
+        {
+            depth++;
+            i += 2;
+            continue;
+        }
+        if (depth > 0)
+        {
+            if (c == '(' || c == '{')
+                depth++;
+            else if (c == ')' || c == '}')
+                depth--;
+            i++;
+            continue;
+        }
+        if (is_braced_word_break(c))
+        {
+            append_lexed_segment(out, t + seg, i - seg);
+            string_t *lit = string_create_from_cstr_len(t + i, 1);
+            part_list_append(out, part_create_literal(lit));
+            string_destroy(&lit);
+            seg = ++i;
+            continue;
+        }
+        i++;
+    }
+    if (seg < n)
+        append_lexed_segment(out, t + seg, n - seg);
+    return out;
+}
+
+/* Lex a braced word and apply tilde expansion to its parts. */
+static part_list_t *braced_word_parts(miga_frame_t *frame, const string_t *raw)
+{
+    part_list_t *parts = lex_braced_word(raw);
+    part_list_t *tilded = tilde_expand_parts(frame, parts, false);
+    if (tilded)
+    {
+        part_list_destroy(&parts);
+        parts = tilded;
+    }
+    return parts;
+}
+
+/* Remove double-quote characters that are not escaped and not inside a
+ * command substitution: inside a double-quoted ${name<op>word} they only
+ * switch quoting off and on again, so for a word that is already treated as
+ * double-quoted they need nothing more than removal. */
+static string_t *strip_inner_dquotes(const string_t *raw)
+{
+    const char *t = string_cstr(raw);
+    int n = string_length(raw);
+    string_t *out = string_create();
+    int depth = 0;
+    bool in_backquote = false;
+    for (int i = 0; i < n; i++)
+    {
+        char c = t[i];
+        if (c == '\\' && i + 1 < n)
+        {
+            /* \} quotes the brace that would otherwise end the expansion;
+             * the backslash is removed like the one in \" */
+            if (t[i + 1] != '}' || depth > 0 || in_backquote)
+                string_append_char(out, c);
+            string_append_char(out, t[++i]);
+            continue;
+        }
+        if (c == '`')
+            in_backquote = !in_backquote;
+        else if (c == '$' && i + 1 < n && t[i + 1] == '(')
+        {
+            depth++;
+            string_append_char(out, c);
+            string_append_char(out, t[++i]);
+            continue;
+        }
+        else if (depth > 0 && c == '(')
+            depth++;
+        else if (depth > 0 && c == ')')
+            depth--;
+        else if (c == '"' && depth == 0 && !in_backquote)
+            continue;
+        string_append_char(out, c);
+    }
+    return out;
+}
 
 static string_t *expand_modifier_word(miga_frame_t *frame, const part_t *part)
 {
     if (!part->word)
         return string_create();
     if (part_was_double_quoted(part))
-        return expand_text_as_dquoted(frame, part->word);
-
-    token_list_t *tokens = token_list_create();
-    lex_status_t st = lex_cstr_to_tokens(string_cstr(part->word), tokens);
-    string_t *result = NULL;
-    if (st == LEX_OK && token_list_size(tokens) >= 1 &&
-        token_get_type(token_list_get(tokens, 0)) == TOKEN_WORD)
     {
-        result = expand_parts_to_string(frame, token_get_parts_const(token_list_get(tokens, 0)));
+        string_t *body = strip_inner_dquotes(part->word);
+        string_t *result = expand_text_as_dquoted(frame, body, false);
+        string_destroy(&body);
+        return result;
     }
-    token_list_destroy(&tokens);
-    if (!result)
-        result = string_create_from(part->word);
+
+    part_list_t *parts = braced_word_parts(frame, part->word);
+    string_t *result = expand_parts_to_string(frame, parts);
+    part_list_destroy(&parts);
     return result;
+}
+
+/* Expand the pattern of ${name#pattern} and friends. Quoting inside the
+ * braces makes pattern characters literal even when the whole expansion is
+ * double-quoted. */
+static string_t *expand_removal_pattern(miga_frame_t *frame, const part_t *part)
+{
+    if (!part->word)
+        return string_create();
+    part_list_t *parts = braced_word_parts(frame, part->word);
+    string_t *pattern = expand_parts_to_pattern(frame, parts);
+    part_list_destroy(&parts);
+    return pattern;
 }
 
 static string_t *expand_parameter_with_modifier(miga_frame_t *frame, const part_t *part)
@@ -454,12 +622,15 @@ static string_t *expand_parameter_with_modifier(miga_frame_t *frame, const part_
         /* ${var%pattern} - remove smallest matching suffix */
         if (v)
         {
-            if (part->word && string_length(part->word) > 0)
+            string_t *pattern = expand_removal_pattern(frame, part);
+            if (string_length(pattern) > 0)
             {
-                string_t *result = remove_suffix_smallest(v, part->word);
+                string_t *result = remove_suffix_smallest(v, pattern);
+                string_destroy(&pattern);
                 string_destroy(&v);
                 return result;
             }
+            string_destroy(&pattern);
             return v;
         }
         return string_create();
@@ -468,12 +639,15 @@ static string_t *expand_parameter_with_modifier(miga_frame_t *frame, const part_
         /* ${var%%pattern} - remove largest matching suffix */
         if (v)
         {
-            if (part->word && string_length(part->word) > 0)
+            string_t *pattern = expand_removal_pattern(frame, part);
+            if (string_length(pattern) > 0)
             {
-                string_t *result = remove_suffix_largest(v, part->word);
+                string_t *result = remove_suffix_largest(v, pattern);
+                string_destroy(&pattern);
                 string_destroy(&v);
                 return result;
             }
+            string_destroy(&pattern);
             return v;
         }
         return string_create();
@@ -482,12 +656,15 @@ static string_t *expand_parameter_with_modifier(miga_frame_t *frame, const part_
         /* ${var#pattern} - remove smallest matching prefix */
         if (v)
         {
-            if (part->word && string_length(part->word) > 0)
+            string_t *pattern = expand_removal_pattern(frame, part);
+            if (string_length(pattern) > 0)
             {
-                string_t *result = remove_prefix_smallest(v, part->word);
+                string_t *result = remove_prefix_smallest(v, pattern);
+                string_destroy(&pattern);
                 string_destroy(&v);
                 return result;
             }
+            string_destroy(&pattern);
             return v;
         }
         return string_create();
@@ -496,12 +673,15 @@ static string_t *expand_parameter_with_modifier(miga_frame_t *frame, const part_
         /* ${var##pattern} - remove largest matching prefix */
         if (v)
         {
-            if (part->word && string_length(part->word) > 0)
+            string_t *pattern = expand_removal_pattern(frame, part);
+            if (string_length(pattern) > 0)
             {
-                string_t *result = remove_prefix_largest(v, part->word);
+                string_t *result = remove_prefix_largest(v, pattern);
+                string_destroy(&pattern);
                 string_destroy(&v);
                 return result;
             }
+            string_destroy(&pattern);
             return v;
         }
         return string_create();
@@ -581,11 +761,10 @@ string_t *expand_special_param(const miga_frame_t *frame, const string_t *name)
 
         case '!':
             /* PID of last background job */
-            if (frame)
-            {
+            /* Unset until a background job has been started */
+            if (frame && frame->last_bg_pid > 0)
                 return string_from_int(frame->last_bg_pid);
-            }
-            return string_create_from_cstr("");
+            return NULL;
 
         case '#':
             /* Number of positional parameters */
@@ -597,15 +776,31 @@ string_t *expand_special_param(const miga_frame_t *frame, const string_t *name)
             return string_create_from_cstr("0");
 
         case '@':
-        case '*':
-            /* All positional parameters joined with spaces (the unquoted
-             * form, later field-split). Double-quoted "$@" and "$*" are
+        case '*': {
+            /* All positional parameters as one string, for contexts with no
+             * field splitting (x=$*, "${*:-w}"). $* joins them with the first
+             * character of IFS: a space when IFS is unset, nothing when it is
+             * empty. Field-splitting contexts and "$@" and "$*" themselves are
              * handled by expand_parts_to_fields(). */
-            if (frame && frame->positional_params)
-            {
+            if (!frame || !frame->positional_params)
+                return string_create();
+            if (n[0] == '@')
                 return positional_params_get_all_joined(frame->positional_params, ' ');
+            string_t *ifs_name = string_create_from_cstr("IFS");
+            const string_t *ifs = exec_frame_get_variable(frame, ifs_name);
+            string_destroy(&ifs_name);
+            if (ifs && string_length(ifs) == 0)
+            {
+                strlist_t *all = positional_params_get_all(frame->positional_params);
+                string_t *joined = string_create();
+                for (int j = 0; j < strlist_size(all); j++)
+                    string_append(joined, strlist_at(all, j));
+                strlist_destroy(&all);
+                return joined;
             }
-            return string_create();
+            return positional_params_get_all_joined(frame->positional_params,
+                                                    ifs ? string_cstr(ifs)[0] : ' ');
+        }
 
         case '-': {
             /* Current option flags, in the order of the set utility's letters */
@@ -868,14 +1063,25 @@ string_t *expand_arithmetic(miga_frame_t *frame, const string_t *expression)
 
     if (result.failed)
     {
-        log_error("Arithmetic expansion error: %s",
-                  result.error ? string_cstr(result.error) : "unknown error");
+        /* An arithmetic error is an expansion error: the command is not
+         * run, and a non-interactive shell exits (POSIX 2.8.1). */
+        if (frame->executor)
+        {
+            frame_set_error_printf(frame, "arithmetic expansion: %s",
+                                   result.error ? string_cstr(result.error) : "error");
+            frame->executor->expansion_error = true;
+        }
+        else
+        {
+            log_error("Arithmetic expansion error: %s",
+                      result.error ? string_cstr(result.error) : "unknown error");
+        }
         arithmetic_result_free(&result);
-        frame->last_exit_status = 1;
+        frame->last_exit_status = 2;
         return string_create_from_cstr("0");
     }
 
-    string_t *value = string_from_int((int)result.value);
+    string_t *value = string_from_long(result.value);
     arithmetic_result_free(&result);
     return value;
 }
@@ -1386,18 +1592,12 @@ static void fb_append_unquoted_expansion(field_builder_t *fb, const string_t *te
     }
 }
 
-/**
- * Expand the parts of a word into fields. Returns the fields; *out_glob (if
- * given) receives a per-field array (owned by the caller, freed with xfree)
- * telling which fields are candidates for pathname expansion.
- */
-static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t *parts,
-                                         bool **out_glob)
+/* Append the expansions of @p parts to the field builder. With @p in_word,
+ * the parts come from the word of an unquoted ${name-word}, whose unquoted
+ * literal text is split like the result of an expansion. */
+static void fb_append_parts(miga_frame_t *frame, field_builder_t *fb, const part_list_t *parts,
+                            const string_t *ifs, bool in_word)
 {
-    field_builder_t fb;
-    fb_init(&fb);
-    string_t *ifs = get_ifs(frame);
-
     for (int i = 0; i < part_list_size(parts); i++)
     {
         const part_t *part = part_list_get(parts, i);
@@ -1432,7 +1632,7 @@ static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t 
                     string_append(joined, sep);
                 string_append(joined, strlist_at(all, j));
             }
-            fb_append_quoted(&fb, joined);
+            fb_append_quoted(fb, joined);
             string_destroy(&joined);
             string_destroy(&sep);
             strlist_destroy(&all);
@@ -1449,9 +1649,31 @@ static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t 
             int n = strlist_size(all);
             for (int j = 0; j < n; j++)
             {
-                fb_append_quoted(&fb, strlist_at(all, j));
+                fb_append_quoted(fb, strlist_at(all, j));
                 if (j < n - 1)
-                    fb_push_current(&fb);
+                    fb_push_current(fb);
+            }
+            strlist_destroy(&all);
+            continue;
+        }
+
+        bool unquoted_all = !quoted && part->type == PART_PARAMETER &&
+                            part->param_kind == PARAM_PLAIN && part->param_name &&
+                            (string_compare_cstr(part->param_name, "@") == 0 ||
+                             string_compare_cstr(part->param_name, "*") == 0);
+        if (unquoted_all)
+        {
+            /* Unquoted $@ or $*: each parameter is split on its own, and the
+             * boundary between two parameters always delimits a field. */
+            strlist_t *all = frame && frame->positional_params
+                                 ? positional_params_get_all(frame->positional_params)
+                                 : strlist_create();
+            int n = strlist_size(all);
+            for (int j = 0; j < n; j++)
+            {
+                if (j > 0 && fb->has_content)
+                    fb_push_current(fb);
+                fb_append_unquoted_expansion(fb, strlist_at(all, j), ifs);
             }
             strlist_destroy(&all);
             continue;
@@ -1460,9 +1682,32 @@ static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t 
         if (part->type == PART_LITERAL)
         {
             if (quoted)
-                fb_append_quoted(&fb, part->text);
+                fb_append_quoted(fb, part->text);
+            else if (in_word)
+                fb_append_unquoted_expansion(fb, part->text, ifs);
             else
-                fb_append_literal(&fb, part->text);
+                fb_append_literal(fb, part->text);
+            continue;
+        }
+
+        if (!quoted && part->type == PART_PARAMETER && part->word &&
+            (part->param_kind == PARAM_USE_DEFAULT || part->param_kind == PARAM_USE_ALTERNATE))
+        {
+            /* Unquoted ${name-word} or ${name+word}: when the word is used,
+             * its quoted pieces stay unsplit and the rest is split. */
+            string_t *v = get_parameter_value(frame, part->param_name);
+            bool missing = part->has_colon ? (v == NULL || string_length(v) == 0) : v == NULL;
+            bool use_word = part->param_kind == PARAM_USE_DEFAULT ? missing : !missing;
+            if (use_word)
+            {
+                part_list_t *word_parts = braced_word_parts(frame, part->word);
+                fb_append_parts(frame, fb, word_parts, ifs, true);
+                part_list_destroy(&word_parts);
+            }
+            else if (v && part->param_kind == PARAM_USE_DEFAULT)
+                fb_append_unquoted_expansion(fb, v, ifs);
+            if (v)
+                string_destroy(&v);
             continue;
         }
 
@@ -1470,11 +1715,26 @@ static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t 
         if (!expanded)
             continue;
         if (quoted || part->type == PART_TILDE)
-            fb_append_quoted(&fb, expanded);
+            fb_append_quoted(fb, expanded);
         else
-            fb_append_unquoted_expansion(&fb, expanded, ifs);
+            fb_append_unquoted_expansion(fb, expanded, ifs);
         string_destroy(&expanded);
     }
+}
+
+/**
+ * Expand the parts of a word into fields. Returns the fields; *out_glob (if
+ * given) receives a per-field array (owned by the caller, freed with xfree)
+ * telling which fields are candidates for pathname expansion.
+ */
+static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t *parts,
+                                         bool **out_glob)
+{
+    field_builder_t fb;
+    fb_init(&fb);
+    string_t *ifs = get_ifs(frame);
+
+    fb_append_parts(frame, &fb, parts, ifs, false);
 
     if (fb.has_content)
         fb_push_current(&fb);
@@ -1602,13 +1862,10 @@ static void append_pattern_literal(string_t *pattern, const string_t *text)
     }
 }
 
-string_t *expand_word_pattern(miga_frame_t *frame, const token_t *tok)
+/* Build an fnmatch() pattern from expanded parts: quoted text is matched
+ * literally, unquoted text keeps its pattern characters. */
+static string_t *expand_parts_to_pattern(miga_frame_t *frame, const part_list_t *parts)
 {
-    if (!tok || tok->type != TOKEN_WORD)
-        return NULL;
-
-    part_list_t *tilded = tilde_expand_parts(frame, token_get_parts_const(tok), false);
-    const part_list_t *parts = tilded ? tilded : token_get_parts_const(tok);
     string_t *result = string_create();
     for (int i = 0; i < part_list_size(parts); i++)
     {
@@ -1628,6 +1885,17 @@ string_t *expand_word_pattern(miga_frame_t *frame, const token_t *tok)
             string_append(result, text);
         string_destroy(&text);
     }
+    return result;
+}
+
+string_t *expand_word_pattern(miga_frame_t *frame, const token_t *tok)
+{
+    if (!tok || tok->type != TOKEN_WORD)
+        return NULL;
+
+    part_list_t *tilded = tilde_expand_parts(frame, token_get_parts_const(tok), false);
+    string_t *result =
+        expand_parts_to_pattern(frame, tilded ? tilded : token_get_parts_const(tok));
     if (tilded)
         part_list_destroy(&tilded);
     return result;
@@ -1681,8 +1949,13 @@ string_t *expand_redirection_target(miga_frame_t *frame, const token_t *tok)
     }
 
     /* Redirection targets: tilde, parameter, command, arithmetic expansion
-     * but NO field splitting or pathname expansion */
-    return expand_parts_to_string(frame, token_get_parts_const(tok));
+     * but NO field splitting or pathname expansion. On an expansion error
+     * (set -u, ${x?}, bad arithmetic) return NULL: the redirection fails and
+     * the error stays pending for the command to report. */
+    string_t *result = expand_parts_to_string(frame, token_get_parts_const(tok));
+    if (frame->executor && frame->executor->expansion_error)
+        string_destroy(&result);
+    return result;
 }
 
 string_t *expand_assignment_value(miga_frame_t *frame, const token_t *tok)
@@ -1707,7 +1980,7 @@ string_t *expand_heredoc(miga_frame_t *frame, const string_t *body, bool is_quot
         /* Quoted delimiter: the body is literal */
         return string_create_from(body);
     }
-    return expand_text_as_dquoted(frame, body);
+    return expand_text_as_dquoted(frame, body, true);
 }
 
 /**
@@ -1715,7 +1988,8 @@ string_t *expand_heredoc(miga_frame_t *frame, const string_t *body, bool is_quot
  * unquoted here-document bodies and for ${var-word} words inside double
  * quotes).
  */
-static string_t *expand_text_as_dquoted(miga_frame_t *frame, const string_t *body)
+static string_t *expand_text_as_dquoted(miga_frame_t *frame, const string_t *body,
+                                        bool is_heredoc)
 {
 
     /* POSIX 2.7.4: with an unquoted delimiter the body undergoes parameter
@@ -1741,7 +2015,7 @@ static string_t *expand_text_as_dquoted(miga_frame_t *frame, const string_t *bod
             /* Copy the pair unchanged, except that \" must stay a literal
              * backslash followed by a literal quote. */
             char next = text[i + 1];
-            if (next == '"' && paren_depth == 0 && !in_backquote)
+            if (next == '"' && is_heredoc && paren_depth == 0 && !in_backquote)
                 string_append_cstr(quoted, "\\\\\\\"");
             else
             {

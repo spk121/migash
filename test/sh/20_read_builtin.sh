@@ -158,4 +158,23 @@ result=$(printf 'one\n' | { read x; printf 'st=%s' "$?"; })
 assert_eq "st=0" "$result" "status is 0 after a complete line"
 
 rm -rf "$WORK"
+
+# The last variable does not keep a single trailing delimiter
+IFS=: read -r a b <<EOF
+1:2:
+EOF
+assert_eq "[1][2]" "[$a][$b]" "trailing delimiter after the last field is dropped"
+IFS=: read -r a b <<EOF
+1:2:3:
+EOF
+assert_eq "[1][2:3:]" "[$a][$b]" "the rest of the line keeps inner and trailing delimiters"
+IFS=' :' read -r a b <<EOF
+ 1 : 2 :
+EOF
+assert_eq "[1][2]" "[$a][$b]" "trailing delimiter with IFS whitespace around it"
+IFS=: read -r a <<EOF
+x:
+EOF
+assert_eq "x" "$a" "a single variable drops a single trailing delimiter"
+
 finish_tests

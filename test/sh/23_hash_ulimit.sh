@@ -102,4 +102,18 @@ else
 fi
 
 rm -rf "$WORK"
+
+# POSIX.1-2024 ulimit options
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'ulimit -n' 2>&1)
+case $result in unlimited|*[!0-9]*) r=bad ;; *) r=ok ;; esac
+[ "$result" = unlimited ] && r=ok
+assert_eq "ok" "$r" "ulimit -n reports the open-file limit"
+result=$($SH -c 'ulimit -Sn 64; ulimit -Sn' 2>&1)
+assert_eq "64" "$result" "ulimit -S sets and reports the soft limit"
+result=$($SH -c 'ulimit -n 64; ulimit -Hn' 2>&1)
+assert_eq "64" "$result" "ulimit without -H or -S sets the hard limit too"
+$SH -c 'ulimit -a' >/dev/null 2>&1
+assert_eq "0" "$?" "ulimit -a reports all limits"
+
 finish_tests

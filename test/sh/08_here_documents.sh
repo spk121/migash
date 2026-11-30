@@ -160,4 +160,17 @@ EOF
 )
 assert_eq "assigned value" "$var" "variable from here-doc"
 
+
+# Only a whole line ends a here-document, not a line ending in the delimiter
+result=$(cat <<EOF
+line ending in EOF
+EOF
+)
+assert_eq "line ending in EOF" "$result" "delimiter text at the end of a body line"
+result=$(cat <<-EOF
+	tabbed EOF
+	EOF
+)
+assert_eq "tabbed EOF" "$result" "delimiter text at the end of a <<- body line"
+
 finish_tests

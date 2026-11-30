@@ -245,6 +245,17 @@ static variable_store_t *build_temp_store_for_siple_command(miga_frame_t *frame,
     return temp;
 }
 
+
+/* Report a failed variable assignment. */
+static void set_assignment_error(miga_exec_t *executor, const string_t *name, var_store_error_t err)
+{
+    if (err == VAR_STORE_ERROR_READ_ONLY)
+        exec_set_error_printf(executor, "%s: is read only", string_cstr(name));
+    else
+        exec_set_error_printf(executor, "%s: cannot assign variable (error %d)", string_cstr(name),
+                              err);
+}
+
 /**
  * Apply prefix assignments to the shell's variable store.
  * Used for special builtins where POSIX requires assignments to persist.
@@ -270,19 +281,20 @@ static miga_exec_status_t apply_prefix_assignments(miga_frame_t *frame, variable
     {
         const token_t *tok = token_list_get(assignments, i);
         string_t *value = expand_assignment_value(frame, tok);
+        bool export_it = (frame->opt_flags && frame->opt_flags->allexport) ||
+                         variable_store_is_exported(frame->variables, tok->assignment_name);
         var_store_error_t err =
-            variable_store_add(frame->variables, tok->assignment_name, value,
-                               frame->opt_flags && frame->opt_flags->allexport, false);
+            variable_store_add(frame->variables, tok->assignment_name, value, export_it, false);
 
         if (err != VAR_STORE_ERROR_NONE)
         {
-            exec_set_error_printf(executor, "Cannot assign variable (error %d)", err);
+            set_assignment_error(executor, tok->assignment_name, err);
             string_destroy(&value);
             return MIGA_EXEC_STATUS_ERROR;
         }
         /* If we get here, the variable name and value must have been valid, so no need
          * for error checking */
-        variable_store_add(main_store, tok->assignment_name, value, false, false);
+        variable_store_add(main_store, tok->assignment_name, value, export_it, false);
         string_destroy(&value);
     }
 
@@ -369,8 +381,7 @@ static miga_exec_status_t apply_prefix_assignments_temporarily(miga_frame_t *fra
         string_destroy(&value);
         if (err != VAR_STORE_ERROR_NONE)
         {
-            exec_set_error_printf(frame->executor, "%s: cannot assign variable (error %d)",
-                                  string_cstr(sv->name), err);
+            set_assignment_error(frame->executor, sv->name, err);
             return MIGA_EXEC_STATUS_ERROR;
         }
     }
@@ -398,6 +409,46 @@ static void restore_prefix_assignments(miga_frame_t *frame, assignment_backup_t 
 /* ============================================================================
  * Simple Command Execution
  * ============================================================================ */
+#ifdef MIGA_POSIX_API
+/* XCU 2.9.1.4: a file that execve() rejects with ENOEXEC (no #! line) is run
+ * as a shell script, as if by a new shell with the arguments as its
+ * positional parameters. This runs in the child forked for the command, so
+ * read and run the file here and exit with its status. */
+static void exec_child_run_script(miga_frame_t *frame, const char *path, char *const argv[])
+{
+    FILE *fp = fopen(path, "r");
+    if (!fp)
+    {
+        fprintf(stderr, "%s: %s\n", path, strerror(errno));
+        _exit(126);
+    }
+    strlist_t *params = strlist_create();
+    for (int i = 1; argv[i]; i++)
+    {
+        string_t *arg = string_create_from_cstr(argv[i]);
+        strlist_move_push_back(params, &arg);
+    }
+    frame_replace_positional_params(frame, params);
+    strlist_destroy(&params);
+    frame_set_arg0_cstr(frame, path);
+
+    miga_exec_status_t st = exec_execute_stream_once(frame->executor, fp);
+    fclose(fp);
+    int status = frame->executor->last_exit_status;
+    if (st == MIGA_EXEC_STATUS_ERROR)
+    {
+        const char *err = exec_get_error_cstr(frame->executor);
+        if (err && err[0])
+            fprintf(stderr, "%s: %s\n", path, err);
+        if (status == 0)
+            status = 2;
+    }
+    fflush(stdout);
+    fflush(stderr);
+    _exit(status);
+}
+#endif
+
 exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t *frame,
                                                                    const ast_node_t *node)
 {
@@ -454,15 +505,17 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                     strlist_move_push_back(traced, &t);
                 }
 
-                /* set -a: assigned variables are exported */
-                bool export_it = frame->opt_flags && frame->opt_flags->allexport;
+                /* An exported variable stays exported; with set -a every
+                 * assigned variable is exported */
+                bool export_it = (frame->opt_flags && frame->opt_flags->allexport) ||
+                                 variable_store_is_exported(frame->variables, tok->assignment_name);
                 var_store_error_t err =
                     variable_store_add(frame->variables, tok->assignment_name, value, export_it, false);
                 string_destroy(&value);
 
                 if (err != VAR_STORE_ERROR_NONE)
                 {
-                    exec_set_error_printf(executor, "cannot assign variable (error %d)", err);
+                    set_assignment_error(executor, tok->assignment_name, err);
                     return (exec_frame_execute_result_t){.status = MIGA_EXEC_STATUS_ERROR};
                 }
             }
@@ -503,7 +556,9 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
     if (!runtime_redirs)
         runtime_redirs = exec_redirections_create();
 
-    /* Expand command words */
+    /* Expand command words. With no command name the exit status is that of
+     * the last command substitution, which record_subst_status() notes. */
+    frame->subst_status_valid = false;
     executor->expansion_error = false;
     strlist_t *expanded_words =
         has_words ? expand_words(frame, word_tokens) : strlist_create();
@@ -521,6 +576,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
         cmd_exit_status = 2;
         goto out_cleanup_words_now;
     }
+    /* Words that all expand to nothing ($empty, $(true)) leave no command
+     * name: only the redirections and assignments are performed. */
+    if (has_words && strlist_size(expanded_words) == 0)
+        has_words = false;
     xtrace_words(frame, NULL, expanded_words);
 
     /* "command [-p] name args...": run name with function lookup disabled and
@@ -750,8 +809,11 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             {
                 status = assign_st;
                 cmd_exit_status = 1;
+                goto done_execution;
             }
         }
+        cmd_exit_status = frame->subst_status_valid ? frame->last_exit_status : 0;
+        frame->subst_status_valid = false;
         goto done_execution;
     }
 
@@ -845,6 +907,8 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                     string_append_cstr(fullpath_str, "/");
                     string_append_cstr(fullpath_str, cmd_name);
                     execve(string_cstr(fullpath_str), argv, envp);
+                    if (errno == ENOEXEC)
+                        exec_child_run_script(frame, string_cstr(fullpath_str), argv);
                     /* Only print if it looks like a real try (not ENOENT on every dir) */
                     if (errno != ENOENT)
                     {
@@ -859,6 +923,8 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             else
             {
                 execve(cmd_name, argv, envp);
+                if (errno == ENOEXEC)
+                    exec_child_run_script(frame, cmd_name, argv);
             }
 #endif
             /* If we get here: either absolute path failed, or PATH search exhausted */
@@ -869,10 +935,9 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             }
             else
             {
+                /* Found but cannot be executed */
                 fprintf(stderr, "%s: %s\n", cmd_name, strerror(errno));
-                _exit(127);
-                // FIXME: perhaps 126 for found but cannot execute. But we'd have to
-                // make sure the REPL also handles 126.
+                _exit(126);
             }
         }
         else /* parent */

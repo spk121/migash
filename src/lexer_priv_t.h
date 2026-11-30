@@ -141,6 +141,7 @@ struct lexer_t
     /* Current token being built */
     token_t *current_token; // the token being constructed
     bool in_word;           // true if we're building a WORD token
+    int quote_start_parts;  // parts in the word when the open quote was seen
 
     /* Output tokens */
     token_list_t *tokens; // list of completed tokens
@@ -250,6 +251,8 @@ bool lexer_at_end(const lexer_t *lx);
  * ============================================================================ */
 
 void lexer_start_word(lexer_t *lx);
+void lexer_note_quote_start(lexer_t *lx);
+void lexer_add_empty_quoted_part(lexer_t *lx, bool single_quoted);
 void lexer_append_literal_char_to_word(lexer_t *lx, char c);
 
 /* Append a backslash-escaped character. It is stored in a quoted literal part

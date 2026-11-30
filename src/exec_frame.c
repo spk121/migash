@@ -453,7 +453,11 @@ miga_frame_t *exec_frame_push(miga_frame_t *parent, exec_frame_type_t type, miga
 #endif
 
     /* Initialize frame-local state */
-    frame->loop_depth = parent ? parent->loop_depth : 0;
+    /* Loops outside a frame that break and continue cannot leave (a
+     * function, subshell, trap, ...) do not count as enclosing loops. */
+    frame->loop_depth = parent && frame->policy->flow.loop_control != EXEC_LOOP_DISALLOWED
+                            ? parent->loop_depth
+                            : 0;
     if (frame->policy->flow.is_loop)
     {
         frame->loop_depth++;
@@ -815,37 +819,11 @@ static exec_frame_execute_result_t handle_control_flow(miga_frame_t *frame,
         switch (policy->flow.loop_control)
         {
         case EXEC_LOOP_TARGET:
-            /* We're a loop; handle break/continue */
-            if (result.flow_depth <= 1)
-            {
-                /* This loop is the target */
-                if (result.flow == MIGA_FRAME_FLOW_BREAK)
-                {
-                    /* Break: exit loop with current status */
-                    return (exec_frame_execute_result_t){.exit_status = result.exit_status,
-                                                         .has_exit_status = result.has_exit_status,
-                                                         .flow = MIGA_FRAME_FLOW_NORMAL,
-                                                         .flow_depth = 0};
-                }
-                else
-                {
-                    /* Continue: signal to continue loop iteration */
-                    return (exec_frame_execute_result_t){
-                        .exit_status = 0,
-                        .has_exit_status = true,
-                        .flow = MIGA_FRAME_FLOW_CONTINUE,
-                        .flow_depth = 0 /* Consumed by this loop */
-                    };
-                }
-            }
-            else
-            {
-                /* Decrement depth and propagate */
-                return (exec_frame_execute_result_t){.exit_status = result.exit_status,
-                                                     .has_exit_status = result.has_exit_status,
-                                                     .flow = result.flow,
-                                                     .flow_depth = result.flow_depth - 1};
-            }
+            /* We're a loop. The loop driver (condition or iteration loop)
+             * has already consumed a break/continue aimed at this loop and
+             * decremented the depth of one aimed further out, so what
+             * reaches here belongs to an enclosing loop: pass it on. */
+            return result;
         case EXEC_LOOP_TRANSPARENT:
             /* Pass through unchanged */
             return result;
@@ -1275,6 +1253,21 @@ exec_frame_execute_result_t exec_in_frame(miga_frame_t *parent, exec_frame_type_
     /* Execute the frame body */
     result = execute_frame_body(frame, params);
 
+    /* A shell error that ends a forked subshell (a readonly assignment, an
+     * expansion error, ...) is reported here, as the top level would, and
+     * the subshell exits with a failure status. */
+    if (policy->exit.terminates_process && result.status == MIGA_EXEC_STATUS_ERROR)
+    {
+        const char *err = exec_get_error_cstr(exec);
+        if (err && err[0])
+        {
+            fprintf(stderr, "%s: %s\n", string_cstr(exec->shell_name), err);
+            exec_clear_error(exec);
+        }
+        if (result.exit_status == 0)
+            result.exit_status = 2;
+    }
+
     /* Store exit status in frame before cleanup */
     frame->last_exit_status = result.exit_status;
 
@@ -1384,15 +1377,9 @@ void exec_frame_set_variable(miga_frame_t *frame, const string_t *name, const st
     if (!frame || !name || !value)
         return;
 
-    /* Set in local store if present, otherwise in global store */
-    if (frame->local_variables)
-    {
-        variable_store_add(frame->local_variables, name, value, false, false);
-    }
-    else if (frame->variables)
-    {
-        variable_store_add(frame->variables, name, value, false, false);
-    }
+    /* Set in local store if present, otherwise in global store, keeping the
+     * variable's export and readonly attributes */
+    frame_set_variable(frame, name, value);
 }
 
 int exec_frame_declare_local(miga_frame_t *frame, const string_t *name, const string_t *value)
@@ -1450,6 +1437,22 @@ static void exec_frame_update_lineno(miga_frame_t *frame, const ast_node_t *node
     char buf[24];
     snprintf(buf, sizeof(buf), "%d", node->first_line);
     variable_store_add_cstr(vars, "LINENO", buf, false, false);
+}
+
+/* An expansion error (set -u, ${x?}, bad arithmetic) seen while running a
+ * command is a shell error: the command fails with status 2 and a
+ * non-interactive shell exits (XCU 2.8.1). Returns true if one was pending. */
+static bool take_pending_expansion_error(miga_frame_t *frame, exec_frame_execute_result_t *result)
+{
+    if (!frame->executor || !frame->executor->expansion_error)
+        return false;
+    frame->executor->expansion_error = false;
+    result->status = MIGA_EXEC_STATUS_ERROR;
+    result->has_exit_status = true;
+    result->exit_status = 2;
+    result->flow = MIGA_FRAME_FLOW_NORMAL;
+    result->flow_depth = 0;
+    return true;
 }
 
 exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, const ast_node_t *node)
@@ -1527,6 +1530,7 @@ exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, con
         result.status = MIGA_EXEC_STATUS_NOT_IMPL;
         return result;
     }
+    take_pending_expansion_error(frame, &result);
 
     /* Update executor's exit status */
     if (result.has_exit_status)
@@ -1644,6 +1648,7 @@ exec_frame_execute_result_t exec_frame_execute_compound_list(miga_frame_t *frame
                 return result;
             }
         }
+        take_pending_expansion_error(frame, &cmd_result);
         // Propagate errors from command execution
         if (cmd_result.status != MIGA_EXEC_STATUS_OK)
         {
@@ -1974,7 +1979,11 @@ exec_frame_execute_result_t exec_frame_execute_while_clause(miga_frame_t *frame,
         .body = body,
         .until_mode = is_until,
     };
+    /* The loop runs in this frame, not in a loop frame of its own, so count
+     * it as an enclosing loop for break N / continue N while it runs. */
+    frame->loop_depth++;
     exec_frame_execute_result_t result = exec_frame_execute_condition_loop(frame, &params);
+    frame->loop_depth--;
 
     return result;
 }
@@ -2000,6 +2009,12 @@ exec_frame_execute_result_t exec_frame_execute_for_clause(miga_frame_t *frame, a
         if (!words)
         {
             words = strlist_create(); // Treat expansion failure as empty list
+        }
+        exec_frame_execute_result_t err_result = {0};
+        if (take_pending_expansion_error(frame, &err_result))
+        {
+            strlist_destroy(&words);
+            return err_result;
         }
     }
     else
@@ -2260,7 +2275,7 @@ exec_frame_execute_result_t exec_frame_execute_iteration_loop(miga_frame_t *fram
         const string_t *word = strlist_at(params->iteration_words, i);
 
         // Set loop variable
-        variable_store_add(frame->variables, params->loop_var_name, word, false, false);
+        frame_set_variable(frame, params->loop_var_name, word);
 
         // Execute body
         exec_frame_execute_result_t body_result;
@@ -2662,6 +2677,12 @@ exec_frame_execute_result_t exec_frame_execute_case_clause(miga_frame_t *frame, 
      * field splitting or pathname expansion.
      */
     string_t *word = expand_word_nosplit(frame, word_token);
+    if (take_pending_expansion_error(frame, &result))
+    {
+        if (word)
+            string_destroy(&word);
+        return result;
+    }
     if (!word)
     {
         exec_set_error_cstr(frame->executor, "Failed to expand case word");
@@ -2706,6 +2727,13 @@ exec_frame_execute_result_t exec_frame_execute_case_clause(miga_frame_t *frame, 
              * used for filesystem globbing.
              */
             string_t *pattern = expand_word_pattern(frame, pattern_token);
+            if (take_pending_expansion_error(frame, &result))
+            {
+                if (pattern)
+                    string_destroy(&pattern);
+                string_destroy(&word);
+                return result;
+            }
             if (!pattern)
             {
                 continue;
@@ -3059,6 +3087,14 @@ miga_exec_status_t exec_frame_string_core(miga_frame_t *frame, const char *input
      * record it so the caller reading the stream stops. */
     if (result.flow == MIGA_FRAME_FLOW_RETURN || result.flow == MIGA_FRAME_FLOW_TOP)
         frame->pending_control_flow = result.flow;
+    /* break and continue in an eval string are aimed at loops around the
+     * eval command: keep them for frame_execute_eval_string_cstr(). */
+    if (frame->type == EXEC_FRAME_EVAL &&
+        (result.flow == MIGA_FRAME_FLOW_BREAK || result.flow == MIGA_FRAME_FLOW_CONTINUE))
+    {
+        frame->pending_control_flow = result.flow;
+        frame->pending_flow_depth = result.flow_depth;
+    }
 
     ast_node_destroy(&ast);
 

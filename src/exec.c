@@ -1135,6 +1135,16 @@ static miga_exec_status_t exec_setup_core(miga_exec_t *e, bool interactive)
          * is invoked, whatever the environment holds; it is not exported. */
         if (e->top_frame && e->top_frame->variables)
             variable_store_add_cstr(e->top_frame->variables, "IFS", " \t\n", false, false);
+#ifdef MIGA_POSIX_API
+        /* POSIX 2.5.3: PPID is the process ID of the shell's parent, set when
+         * the shell starts */
+        if (e->top_frame && e->top_frame->variables)
+        {
+            char ppid_buf[32];
+            snprintf(ppid_buf, sizeof ppid_buf, "%ld", (long)getppid());
+            variable_store_add_cstr(e->top_frame->variables, "PPID", ppid_buf, false, false);
+        }
+#endif
     }
 
     /* Traps: the signal handler records pending signals in trap_pending[];

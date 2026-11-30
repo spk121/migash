@@ -292,7 +292,9 @@ miga_var_status_t frame_set_variable(miga_frame_t *frame, const string_t *name,
         return MIGA_VAR_STATUS_OK;
     }
 
-    bool exported = exists ? view.exported : false;
+    /* An exported variable stays exported; with set -a every assigned
+     * variable is exported */
+    bool exported = (exists && view.exported) || (frame->opt_flags && frame->opt_flags->allexport);
     bool read_only = exists ? view.read_only : false;
 
     var_store_error_t internal_result = variable_store_add(vars, name, value, exported, read_only);
@@ -350,7 +352,9 @@ miga_var_status_t frame_set_persistent_variable(miga_frame_t *frame, const strin
         return MIGA_VAR_STATUS_OK;
     }
 
-    bool exported = exists ? view.exported : false;
+    /* An exported variable stays exported; with set -a every assigned
+     * variable is exported */
+    bool exported = (exists && view.exported) || (frame->opt_flags && frame->opt_flags->allexport);
     bool read_only = exists ? view.read_only : false;
 
     var_store_error_t internal_result = variable_store_add(vars, name, value, exported, read_only);
@@ -595,6 +599,21 @@ typedef struct
     FILE *output;
 } print_var_context_t;
 
+/* Write a value in single quotes, so that the output can be read back as
+ * shell input. */
+static void fprint_single_quoted(FILE *out, const char *value)
+{
+    fputc('\'', out);
+    for (const char *p = value; *p; p++)
+    {
+        if (*p == '\'')
+            fputs("'\\''", out);
+        else
+            fputc(*p, out);
+    }
+    fputc('\'', out);
+}
+
 static void print_exported_var_callback(const string_t *name, const string_t *value, bool exported,
                                         bool read_only, void *user_data)
 {
@@ -603,7 +622,9 @@ static void print_exported_var_callback(const string_t *name, const string_t *va
 
     if (exported)
     {
-        fprintf(ctx->output, "export %s=%s\n", string_cstr(name), string_cstr(value));
+        fprintf(ctx->output, "export %s=", string_cstr(name));
+        fprint_single_quoted(ctx->output, string_cstr(value));
+        fputc('\n', ctx->output);
     }
 }
 
@@ -627,7 +648,9 @@ static void print_readonly_var_callback(const string_t *name, const string_t *va
 
     if (read_only)
     {
-        fprintf(ctx->output, "readonly %s=%s\n", string_cstr(name), string_cstr(value));
+        fprintf(ctx->output, "readonly %s=", string_cstr(name));
+        fprint_single_quoted(ctx->output, string_cstr(value));
+        fputc('\n', ctx->output);
     }
 }
 
@@ -1847,7 +1870,17 @@ miga_exec_status_t frame_execute_eval_string_cstr(miga_frame_t *frame, const cha
 
     miga_exec_result_t result = execute_command_string(eval_frame, command);
 
+    /* Hand a return, break or continue on to the frame that ran eval, so it
+     * takes effect as if the command had been written there. */
+    miga_frame_flow_t flow = eval_frame->pending_control_flow;
+    int flow_depth = eval_frame->pending_flow_depth;
     exec_frame_pop(&eval_frame);
+    if (flow == MIGA_FRAME_FLOW_RETURN || flow == MIGA_FRAME_FLOW_BREAK ||
+        flow == MIGA_FRAME_FLOW_CONTINUE)
+    {
+        frame->pending_control_flow = flow;
+        frame->pending_flow_depth = flow_depth;
+    }
 
     /* Update caller frame's exit status */
     frame->last_exit_status = result.exit_code;

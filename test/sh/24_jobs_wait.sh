@@ -97,4 +97,9 @@ assert_eq "0" "$result" "jobs does not report a job that finished during the sam
 result=$($SH -c '(exit 6) & sleep 1; jobs >/dev/null; jobs; echo end')
 assert_eq "end" "$result" "a finished job is forgotten once jobs has reported it"
 
+
+# $! is unset until a background job has been started
+SH="${TEST_SHELL:-sh}"
+assert_eq "unset" "$($SH -c 'echo ${!-unset}')" '$! is unset before any background job'
+
 finish_tests

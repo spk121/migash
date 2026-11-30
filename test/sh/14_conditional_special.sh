@@ -171,4 +171,27 @@ for char in $safe_chars; do
     esac
 done
 
+
+# POSIX.1-2024 test operators: < > -ef -nt -ot
+[ b \> a ] && r=yes || r=no
+assert_eq "yes" "$r" "test s1 > s2"
+[ a \< b ] && r=yes || r=no
+assert_eq "yes" "$r" "test s1 < s2"
+[ 2 \> 10 ] && r=yes || r=no
+assert_eq "yes" "$r" "test > compares strings, not numbers"
+tdir="$TMPDIR/migash_test_$$"
+mkdir -p "$tdir"
+touch "$tdir/old"
+touch -d "2020-01-01" "$tdir/old" 2>/dev/null || touch -t 202001010000 "$tdir/old"
+touch "$tdir/new"
+[ "$tdir/new" -nt "$tdir/old" ] && r=yes || r=no
+assert_eq "yes" "$r" "test -nt"
+[ "$tdir/old" -ot "$tdir/new" ] && r=yes || r=no
+assert_eq "yes" "$r" "test -ot"
+[ "$tdir/old" -ef "$tdir/old" ] && r=yes || r=no
+assert_eq "yes" "$r" "test -ef for the same file"
+[ "$tdir/old" -ef "$tdir/new" ] && r=yes || r=no
+assert_eq "no" "$r" "test -ef for different files"
+rm -rf "$tdir"
+
 finish_tests
