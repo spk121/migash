@@ -50,6 +50,15 @@ test -k "$TW/sticky"; assert_eq "0" "$?" "test -k is true for a directory with t
 test -k "$TW/plain"; assert_eq "1" "$?" "test -k is false without the sticky bit"
 test -k "$TW/nosuch"; assert_eq "1" "$?" "test -k is false for a missing file"
 
+# test -nt / -ot compare modification times below one second where the
+# file system records them (needs a touch that accepts fractional seconds)
+if touch -d '2020-01-01 00:00:00.1' "$TW/older" 2>/dev/null &&
+   touch -d '2020-01-01 00:00:00.6' "$TW/newer" 2>/dev/null; then
+    test "$TW/newer" -nt "$TW/older"; assert_eq "0" "$?" "test -nt sees a sub-second difference"
+    test "$TW/older" -ot "$TW/newer"; assert_eq "0" "$?" "test -ot sees a sub-second difference"
+    test "$TW/older" -nt "$TW/newer"; assert_eq "1" "$?" "test -nt is false for the older file"
+fi
+
 rm -rf "$TW"
 
 finish_tests

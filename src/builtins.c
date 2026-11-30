@@ -6555,10 +6555,21 @@ static bool test_binary(test_parser_t *p, const char *a, const char *op, const c
         bool has_b = stat(b, &sb) == 0;
         if (op[1] == 'e') /* same file: same device and file serial number */
             return has_a && has_b && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+        /* Compare modification times to the full resolution available */
+        int cmp = 0;
+        if (has_a && has_b)
+        {
+            cmp = (sa.st_mtime > sb.st_mtime) - (sa.st_mtime < sb.st_mtime);
+#ifdef MIGA_POSIX_API
+            if (cmp == 0)
+                cmp = (sa.st_mtim.tv_nsec > sb.st_mtim.tv_nsec) -
+                      (sa.st_mtim.tv_nsec < sb.st_mtim.tv_nsec);
+#endif
+        }
         if (op[1] == 'n') /* newer: a exists and b does not, or a is newer */
-            return has_a && (!has_b || sa.st_mtime > sb.st_mtime);
+            return has_a && (!has_b || cmp > 0);
         /* older: b exists and a does not, or a is older */
-        return has_b && (!has_a || sa.st_mtime < sb.st_mtime);
+        return has_b && (!has_a || cmp < 0);
 #else
         return false;
 #endif
