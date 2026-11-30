@@ -1906,15 +1906,24 @@ static command_kind_t command_classify(miga_frame_t *frame, const char *name, bo
         *detail = string_create_from_cstr(alias);
         return CMD_KIND_ALIAS;
     }
-    miga_builtin_fn_t fn = NULL;
-    miga_builtin_category_t category;
-    bool is_builtin = builtin_store_lookup(frame->executor->builtins, name, &fn, &category);
-    if (is_builtin && category == MIGA_BUILTIN_CATEGORY_SPECIAL)
+    const builtin_entry_t *entry = builtin_store_find(frame->executor->builtins, name);
+    bool is_builtin = entry != NULL;
+    if (is_builtin && entry->category == MIGA_BUILTIN_CATEGORY_SPECIAL)
         return CMD_KIND_SPECIAL_BUILTIN;
     if (frame->functions && func_store_get_def_cstr(frame->functions, name))
         return CMD_KIND_FUNCTION;
     if (is_builtin)
+    {
+        /* a builtin of the embedding program: its provider, if any */
+        if (entry->is_host)
+        {
+            const char *provider = entry->provider ? entry->provider
+                                                   : exec_get_builtin_provider_cstr(frame->executor);
+            if (provider)
+                *detail = string_create_from_cstr(provider);
+        }
         return CMD_KIND_BUILTIN;
+    }
     string_t *path = command_search_path(frame, name, default_path);
     if (path)
     {
@@ -1963,7 +1972,10 @@ static bool command_describe(miga_frame_t *frame, const char *name, bool verbose
         fprintf(out, verbose ? "%s is a shell function\n" : "%s\n", name);
         break;
     case CMD_KIND_BUILTIN:
-        fprintf(out, verbose ? "%s is a shell builtin\n" : "%s\n", name);
+        if (verbose && detail)
+            fprintf(out, "%s is a shell builtin (%s)\n", name, string_cstr(detail));
+        else
+            fprintf(out, verbose ? "%s is a shell builtin\n" : "%s\n", name);
         break;
     case CMD_KIND_FILE:
         if (verbose)

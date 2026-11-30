@@ -81,6 +81,25 @@ static miga_builtin_def_t count_def(const char *name, counter_t *c, unsigned fla
     return d;
 }
 
+/* Run COMMAND with its standard output in a temporary file; return that
+ * output in BUF. */
+static void run_output(miga_exec_t *ex, const char *command, char *buf, size_t size)
+{
+    char file[64], cmd[512];
+    snprintf(file, sizeof file, "embed_run_%d.txt", (int)rand());
+    snprintf(cmd, sizeof cmd, "{ %s\n} >%s", command, file);
+    exec_execute_command_string(ex, cmd);
+    buf[0] = '\0';
+    FILE *fp = fopen(file, "r");
+    if (fp)
+    {
+        size_t n = fread(buf, 1, size - 1, fp);
+        buf[n] = '\0';
+        fclose(fp);
+    }
+    remove(file);
+}
+
 static void reset(void)
 {
     echo_calls = 0;
@@ -400,6 +419,44 @@ CTEST(test_nobuiltins_keeps_specials)
     exec_destroy(&ex);
 }
 
+/* type and command -V report the provider of a host builtin: the one in its
+ * definition, else the executor's; migash builtins are reported as before. */
+CTEST(test_provider_in_type)
+{
+    counter_t c = {0, 0};
+    char out[512];
+    miga_exec_t *ex = exec_create();
+    miga_builtin_def_t d = count_def("plug", &c, 0);
+    d.free_user_data = NULL;
+    d.provider = "myplugin";
+    exec_define_builtin(ex, &d);
+    d = count_def("app", &c, 0);
+    d.free_user_data = NULL;
+    exec_define_builtin(ex, &d);
+    exec_setup_noninteractive(ex);
+
+    run_output(ex, "type plug app cd; command -V app; command -v app", out, sizeof out);
+    CTEST_ASSERT_STR_EQ(ctest, out,
+                        "plug is a shell builtin (myplugin)\napp is a shell builtin\ncd is a shell builtin\n"
+                        "app is a shell builtin\napp\n",
+                        "no provider is shown until one is set");
+
+    exec_set_builtin_provider_cstr(ex, "myapp");
+    CTEST_ASSERT_STR_EQ(ctest, exec_get_builtin_provider_cstr(ex), "myapp", "the provider name is kept");
+    run_output(ex, "type plug app cd; command -V app; command -v app", out, sizeof out);
+    CTEST_ASSERT_STR_EQ(ctest, out,
+                        "plug is a shell builtin (myplugin)\napp is a shell builtin (myapp)\n"
+                        "cd is a shell builtin\napp is a shell builtin (myapp)\napp\n",
+                        "host builtins show their provider");
+
+    d = count_def("echo", &c, MIGA_BUILTIN_FLAG_REPLACE);
+    d.free_user_data = NULL;
+    exec_define_builtin(ex, &d);
+    run_output(ex, "type echo", out, sizeof out);
+    CTEST_ASSERT_STR_EQ(ctest, out, "echo is a shell builtin (myapp)\n", "an override shows the provider");
+    exec_destroy(&ex);
+}
+
 int main(void)
 {
     miga_arena_init();
@@ -419,6 +476,7 @@ int main(void)
         CTEST_ENTRY(test_disable),
         CTEST_ENTRY(test_restore),
         CTEST_ENTRY(test_nobuiltins_keeps_specials),
+        CTEST_ENTRY(test_provider_in_type),
         NULL,
     };
     int result = ctest_run_suite(suite);

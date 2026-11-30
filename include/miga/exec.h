@@ -199,6 +199,15 @@ MIGA_API bool exec_is_shell_ppid_set(const miga_exec_t *executor);
 MIGA_API int exec_get_shell_ppid(const miga_exec_t *executor);
 MIGA_API bool exec_set_shell_ppid(miga_exec_t *executor, int ppid);
 
+/**
+ * The provider name that type and command -V report for builtins defined by
+ * the embedding program ("hello is a shell builtin (myapp)") when their
+ * definition names no provider of its own. NULL or "" removes it. Unlike the
+ * shell name, it can be changed at any time.
+ */
+MIGA_API bool exec_set_builtin_provider_cstr(miga_exec_t *executor, const char *provider);
+MIGA_API const char *exec_get_builtin_provider_cstr(const miga_exec_t *executor);
+
 /* ── RC file control ─────────────────────────────────────────────────────── */
 
 MIGA_API bool exec_get_inhibit_rc_files(const miga_exec_t *executor);

@@ -164,6 +164,8 @@ void exec_destroy(miga_exec_t **executor_ptr)
     if (e->working_directory)
         string_destroy(&e->working_directory);
     string_destroy(&e->shell_name);
+    if (e->builtin_provider)
+        string_destroy(&e->builtin_provider);
     string_destroy(&e->error_msg);
 
     if (e->last_argument)
@@ -307,6 +309,23 @@ const char *exec_get_shell_name_cstr(const miga_exec_t *executor)
     if (!executor->shell_name)
         return NULL;
     return string_cstr(executor->shell_name);
+}
+
+bool exec_set_builtin_provider_cstr(miga_exec_t *executor, const char *provider)
+{
+    Expects_not_null(executor);
+
+    if (executor->builtin_provider)
+        string_destroy(&executor->builtin_provider);
+    if (provider && *provider)
+        executor->builtin_provider = string_create_from_cstr(provider);
+    return true;
+}
+
+const char *exec_get_builtin_provider_cstr(const miga_exec_t *executor)
+{
+    Expects_not_null(executor);
+    return executor->builtin_provider ? string_cstr(executor->builtin_provider) : NULL;
 }
 
 bool exec_set_shell_name_cstr(miga_exec_t *executor, const char *shell_name)
