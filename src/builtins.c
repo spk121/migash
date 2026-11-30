@@ -2734,7 +2734,7 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
  */
 
 /**
- * Callback for printing aliases in "alias name='value'" format
+ * Callback for printing aliases in the POSIX "name='value'" format
  */
 static void alias_print_callback(const string_t *name, const string_t *value, void *context)
 {
@@ -2742,7 +2742,7 @@ static void alias_print_callback(const string_t *name, const string_t *value, vo
 
     /* Escape single quotes in the value string */
     const char *val_str = string_cstr(value);
-    printf("alias %s='", string_cstr(name));
+    printf("%s='", string_cstr(name));
     for (const char *p = val_str; *p; p++)
     {
         if (*p == '\'')

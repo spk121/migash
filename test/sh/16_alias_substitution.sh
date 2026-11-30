@@ -124,4 +124,10 @@ printf "    Note: POSIX does not require alias expansion in non-interactive shel
 printf "    Many implementations (dash, yash, busybox sh, etc.) disable it by default in scripts.\n"
 printf "    Bash/ksh may enable via 'set -o allexport' or shopt -s expand_aliases.\n"
 
+
+# alias with a name writes name=value, quoted for reinput
+alias mg_out='echo it'"'"'s'
+assert_eq "mg_out='echo it'\\''s'" "$(alias mg_out)" "alias name prints name='value'"
+unalias mg_out
+
 finish_tests
