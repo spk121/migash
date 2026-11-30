@@ -6910,6 +6910,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     int argc = strlist_size(args);
 
@@ -6941,8 +6942,8 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     /* Handle empty string */
     if (!path_arg || string_empty(path_arg))
     {
-        printf(".\n");
-        return 0;
+        fputs(".\n", out);
+        return builtin_finish_output(out, "basename");
     }
 
     /* Make a working copy */
@@ -6970,9 +6971,9 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
         char first = string_at(work, 0);
         if (is_path_separator(first))
         {
-            printf("/\n");
+            fputs("/\n", out);
             string_destroy(&work);
-            return 0;
+            return builtin_finish_output(out, "basename");
         }
     }
 
@@ -7023,11 +7024,11 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Print the basename */
-    printf("%s\n", string_cstr(base));
+    fprintf(out, "%s\n", string_cstr(base));
 
     string_destroy(&base);
     string_destroy(&work);
-    return 0;
+    return builtin_finish_output(out, "basename");
 }
 
 /* ============================================================================
@@ -7170,10 +7171,11 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
 
     log_debug("dirname: path_arg %s", string_cstr(path_arg));
 
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
     string_t *dir = path_dirname(path_arg);
-    printf("%s\n", string_cstr(dir));
+    fprintf(out, "%s\n", string_cstr(dir));
     string_destroy(&dir);
-    return 0;
+    return builtin_finish_output(out, "dirname");
 }
 
 /* ============================================================================

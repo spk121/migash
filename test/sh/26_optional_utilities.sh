@@ -76,6 +76,13 @@ assert_eq '[    1][ab][    ab]' "$(printf '[%*d][%.*s][%*.*s]' 5 1 2 abc 6 2 abc
 assert_eq '[1   ]' "$(printf '[%*d]' -4 1)" "printf treats a negative * width as left-justified"
 assert_eq '[  1][   2]' "$(printf '[%*d]' 3 1 4 2)" "printf reuses the format with * arguments"
 
+# basename and dirname report a write error
+for cmd in 'basename /a/b' 'dirname /a/b'; do
+    $SH -c "$cmd >&-" 2>/dev/null; r=$?
+    [ "$r" -ne 0 ] && r=nonzero
+    assert_eq "nonzero" "$r" "$cmd fails when standard output is closed"
+done
+
 rm -rf "$TW"
 
 finish_tests
