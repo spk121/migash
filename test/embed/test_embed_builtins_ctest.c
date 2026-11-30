@@ -34,6 +34,13 @@ static int host_hello(miga_frame_t *frame, strlist_t *args)
     return 7;
 }
 
+static int host_exit(miga_frame_t *frame, strlist_t *args)
+{
+    (void)frame;
+    (void)args;
+    return 0;
+}
+
 static void reset(void)
 {
     echo_calls = 0;
@@ -94,6 +101,30 @@ CTEST(test_new_builtin)
     exec_destroy(&ex);
 }
 
+/* POSIX special builtins cannot be replaced or removed, and a host cannot
+ * add a special builtin. */
+CTEST(test_special_builtins_protected)
+{
+    miga_exec_t *ex = exec_create();
+    CTEST_ASSERT(ctest, !exec_register_builtin_cstr(ex, "exit", host_exit, MIGA_BUILTIN_CATEGORY_REGULAR),
+                 "replacing exit before setup fails");
+    exec_setup_noninteractive(ex);
+    CTEST_ASSERT(ctest, !exec_register_builtin_cstr(ex, "trap", host_exit, MIGA_BUILTIN_CATEGORY_REGULAR),
+                 "replacing trap after setup fails");
+    CTEST_ASSERT(ctest, !exec_unregister_builtin_cstr(ex, "set"), "removing set fails");
+    CTEST_ASSERT(ctest,
+                 !exec_register_builtin_cstr(ex, "newspecial", host_exit, MIGA_BUILTIN_CATEGORY_SPECIAL),
+                 "adding a special builtin fails");
+    CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "newspecial"), "no newspecial builtin");
+
+    CTEST_ASSERT(ctest, exec_get_builtin_cstr(ex, "exit") != host_exit, "exit is still migash's exit");
+    miga_builtin_category_t cat = MIGA_BUILTIN_CATEGORY_NONE;
+    CTEST_ASSERT(ctest, exec_get_builtin_category_cstr(ex, "set", &cat), "set is still a builtin");
+    CTEST_ASSERT_EQ(ctest, cat, MIGA_BUILTIN_CATEGORY_SPECIAL, "set is still special");
+
+    exec_destroy(&ex);
+}
+
 /* A host builtin can be removed again; a regular migash builtin too. */
 CTEST(test_unregister_regular)
 {
@@ -116,6 +147,7 @@ int main(void)
         CTEST_ENTRY(test_override_before_setup),
         CTEST_ENTRY(test_override_after_setup),
         CTEST_ENTRY(test_new_builtin),
+        CTEST_ENTRY(test_special_builtins_protected),
         CTEST_ENTRY(test_unregister_regular),
         NULL,
     };

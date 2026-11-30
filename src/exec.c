@@ -875,6 +875,11 @@ bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_bu
     if (!name || !fn)
         return false;
 
+    /* A POSIX special builtin cannot be replaced, and a host cannot add a
+     * special builtin of its own: host builtins are regular builtins. */
+    if (builtin_is_special_name(name) || category == MIGA_BUILTIN_CATEGORY_SPECIAL)
+        return false;
+
     /* The builtin store can be created at any time — it is not tied
        to the top-frame lifecycle like other pre-execution state. */
     if (!executor->builtins)
@@ -884,17 +889,14 @@ bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_bu
             return false;
     }
 
-    miga_builtin_category_t internal_cat =
-        (category == MIGA_BUILTIN_CATEGORY_SPECIAL) ? MIGA_BUILTIN_CATEGORY_SPECIAL : MIGA_BUILTIN_CATEGORY_REGULAR;
-
-    return builtin_store_set(executor->builtins, name, fn, internal_cat);
+    return builtin_store_set(executor->builtins, name, fn, MIGA_BUILTIN_CATEGORY_REGULAR);
 }
 
 bool exec_unregister_builtin_cstr(miga_exec_t *executor, const char *name)
 {
     Expects_not_null(executor);
 
-    if (!name || !executor->builtins)
+    if (!name || !executor->builtins || builtin_is_special_name(name))
         return false;
 
     return builtin_store_remove(executor->builtins, name);

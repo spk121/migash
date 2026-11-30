@@ -276,18 +276,23 @@ MIGA_API miga_frame_t *exec_get_current_frame(const miga_exec_t *executor);
  */
 
 /**
- * Register a builtin command.
+ * Register a regular builtin command.
  *
- * If a builtin with the given name already exists it is replaced. A builtin
- * registered before setup (exec_setup_interactive() or
+ * If a regular builtin with the given name already exists it is replaced.
+ * A builtin registered before setup (exec_setup_interactive() or
  * exec_setup_noninteractive()) keeps its definition: setup does not install
  * the migash builtin of the same name over it.
  *
+ * POSIX special builtins (break : continue . eval exec exit export readonly
+ * return set shift times trap unset) cannot be replaced, and a host cannot
+ * add special builtins: host builtins are regular builtins.
+ *
  * @param executor  The executor.
- * @param name      The command name (e.g. "cd", "export", "myfunc").
+ * @param name      The command name (e.g. "cd", "hello").
  * @param fn        The implementation function.
- * @param category  Whether this is a POSIX special or regular builtin.
- * @return true on success, false on failure (e.g. NULL arguments).
+ * @param category  MIGA_BUILTIN_CATEGORY_REGULAR.
+ * @return true on success; false for NULL arguments, the name of a special
+ *         builtin, or MIGA_BUILTIN_CATEGORY_SPECIAL.
  */
 MIGA_API bool exec_register_builtin(miga_exec_t *executor, const string_t *name,
                                     miga_builtin_fn_t fn,
@@ -297,9 +302,10 @@ MIGA_API bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name
                                          miga_builtin_category_t category);
 
 /**
- * Unregister a previously registered builtin command.
+ * Unregister a previously registered regular builtin command.
  *
- * @return true if the builtin was found and removed, false otherwise.
+ * @return true if the builtin was found and removed; false otherwise, and
+ *         always for a POSIX special builtin, which cannot be removed.
  */
 MIGA_API bool exec_unregister_builtin(miga_exec_t *executor, const string_t *name);
 MIGA_API bool exec_unregister_builtin_cstr(miga_exec_t *executor, const char *name);
