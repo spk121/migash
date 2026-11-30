@@ -396,4 +396,11 @@ if (ulimit -v 200000) 2>/dev/null; then
     assert_eq "nonzero" "$([ $st -ne 0 ] && echo nonzero)" "an allocation failure gives a failure status"
 fi
 
+
+# -----------------------------
+# A readonly variable can be exported
+# -----------------------------
+result=$($SH -c 'readonly ro_ex=1; export ro_ex; sh -c "echo \$ro_ex"')
+assert_eq "1" "$result" "export of a readonly variable puts it in the environment"
+
 finish_tests

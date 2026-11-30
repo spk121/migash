@@ -571,11 +571,7 @@ var_store_error_t variable_store_set_exported(variable_store_t *store, const str
         return VAR_STORE_ERROR_NOT_FOUND;
     }
 
-    if (mapped->read_only)
-    {
-        return VAR_STORE_ERROR_READ_ONLY;
-    }
-
+    /* readonly forbids changing the value, not exporting it */
     mapped->exported = exported;
     // Invalidate cached envp
     store->generation++;
