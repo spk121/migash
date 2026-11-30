@@ -214,4 +214,18 @@ EOF
 )
 assert_eq 'a)b c)d "q"' "$result" "quoted ) inside \$( ) in a here-document"
 
+# With an unquoted delimiter a backslash-newline joins two body lines before
+# the delimiter is looked for: the joined line "xEOF" is not the delimiter
+result=$(cat <<EOF
+x\
+EOF
+EOF
+)
+assert_eq "xEOF" "$result" "a line joined by backslash-newline is not the delimiter"
+result=$(cat <<EOF
+x\\
+EOF
+)
+assert_eq 'x\' "$result" "an escaped backslash at the end of a line does not join it"
+
 finish_tests
