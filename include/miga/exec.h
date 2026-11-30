@@ -302,6 +302,35 @@ MIGA_API bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name
                                          miga_builtin_category_t category);
 
 /**
+ * Define a regular builtin supplied by the embedding program (see
+ * miga_builtin_def_t in type_pub.h). The definition takes effect whether it
+ * is made before or after setup.
+ *
+ * @return MIGA_BUILTIN_OK, or why the definition was refused:
+ *         MIGA_BUILTIN_BAD_DEFINITION (NULL DEF or DEF->fn, or a struct_size
+ *         other than sizeof(miga_builtin_def_t)), MIGA_BUILTIN_INVALID_NAME,
+ *         MIGA_BUILTIN_RESERVED_WORD, MIGA_BUILTIN_SPECIAL (a POSIX special
+ *         builtin), MIGA_BUILTIN_EXISTS (a builtin of that name exists, or will
+ *         once setup installs the migash builtins, and DEF->flags lacks
+ *         MIGA_BUILTIN_FLAG_REPLACE) or MIGA_BUILTIN_NO_MEMORY.
+ *
+ * A replaced definition's free_user_data is called (unless the new one has
+ * the same user data); so are those of all definitions when the executor is
+ * destroyed. Do not replace or remove a builtin from inside itself.
+ */
+MIGA_API miga_builtin_status_t exec_define_builtin(miga_exec_t *executor,
+                                                   const miga_builtin_def_t *def);
+
+/**
+ * Define COUNT builtins from the array DEFS, in order, stopping at the first
+ * that is refused. On failure *FAILED_INDEX (if FAILED_INDEX is not NULL) is
+ * set to its index; the builtins before it remain defined.
+ */
+MIGA_API miga_builtin_status_t exec_define_builtins(miga_exec_t *executor,
+                                                    const miga_builtin_def_t *defs, size_t count,
+                                                    size_t *failed_index);
+
+/**
  * Unregister a previously registered regular builtin command.
  *
  * @return true if the builtin was found and removed; false otherwise, and

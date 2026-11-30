@@ -711,10 +711,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             goto done_execution;
         }
 
-        miga_builtin_category_t builtin_category;
-        miga_builtin_fn_t builtin_fn = NULL;
-        bool builtin_found = builtin_store_lookup(frame->executor->builtins, cmd_name, &builtin_fn,
-                                                  &builtin_category);
+        const builtin_entry_t *builtin_entry = builtin_store_find(frame->executor->builtins, cmd_name);
+        bool builtin_found = builtin_entry != NULL;
+        miga_builtin_category_t builtin_category =
+            builtin_found ? builtin_entry->category : MIGA_BUILTIN_CATEGORY_NONE;
 
         /* POSIX command search order: special builtins, then functions, then
          * regular builtins, then external utilities. */
@@ -823,7 +823,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 goto done_execution;
             }
 
-            cmd_exit_status = builtin_run(frame, builtin_fn, cmd_name, expanded_words);
+            cmd_exit_status = builtin_run(frame, builtin_entry, cmd_name, expanded_words);
             report_builtin_error(frame, cmd_exit_status);
 
             exec_redirect_restore_redirections(frame, runtime_redirs);
@@ -849,7 +849,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 goto done_execution;
             }
 
-            cmd_exit_status = builtin_run(frame, builtin_fn, cmd_name, expanded_words);
+            cmd_exit_status = builtin_run(frame, builtin_entry, cmd_name, expanded_words);
             /* POSIX XCU 2.8.1: an error in a special built-in (a usage error
              * it reported, or a failed exec of a command) is a shell error:
              * a non-interactive shell exits, an interactive one goes on. A

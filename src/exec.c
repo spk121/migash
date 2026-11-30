@@ -867,6 +867,76 @@ miga_frame_t *exec_get_current_frame(const miga_exec_t *executor)
  * Builtin Registration (delegates to builtin_store)
  * ============================================================================ */
 
+/* Whether NAME is acceptable for a builtin defined by an embedding program. */
+static miga_builtin_status_t check_builtin_name(const char *name)
+{
+    if (!name || !*name || strpbrk(name, "/= \t\n'\"\\`$") != NULL)
+        return MIGA_BUILTIN_INVALID_NAME;
+    if (token_is_reserved_word(name))
+        return MIGA_BUILTIN_RESERVED_WORD;
+    if (builtin_is_special_name(name))
+        return MIGA_BUILTIN_SPECIAL;
+    return MIGA_BUILTIN_OK;
+}
+
+/* Whether NAME is a builtin now, or will be once setup installs the migash
+ * builtins. */
+static bool builtin_name_taken(const miga_exec_t *executor, const char *name)
+{
+    if (executor->builtins && builtin_store_has_entry(executor->builtins, name))
+        return builtin_store_find(executor->builtins, name) != NULL;
+    return !executor->nobuiltins && builtin_default_find(name) != NULL;
+}
+
+miga_builtin_status_t exec_define_builtin(miga_exec_t *executor, const miga_builtin_def_t *def)
+{
+    Expects_not_null(executor);
+
+    if (!def || def->struct_size != sizeof(miga_builtin_def_t) || !def->fn)
+        return MIGA_BUILTIN_BAD_DEFINITION;
+    miga_builtin_status_t st = check_builtin_name(def->name);
+    if (st != MIGA_BUILTIN_OK)
+        return st;
+    if (!(def->flags & MIGA_BUILTIN_FLAG_REPLACE) && builtin_name_taken(executor, def->name))
+        return MIGA_BUILTIN_EXISTS;
+
+    if (!executor->builtins)
+    {
+        executor->builtins = builtin_store_create();
+        if (!executor->builtins)
+            return MIGA_BUILTIN_NO_MEMORY;
+    }
+    builtin_impl_t impl = {.ex_fn = def->fn,
+                           .user_data = def->user_data,
+                           .free_user_data = def->free_user_data,
+                           .provider = def->provider,
+                           .synopsis = def->synopsis,
+                           .category = MIGA_BUILTIN_CATEGORY_REGULAR,
+                           .is_host = true};
+    return builtin_store_define(executor->builtins, def->name, &impl) ? MIGA_BUILTIN_OK
+                                                                      : MIGA_BUILTIN_NO_MEMORY;
+}
+
+miga_builtin_status_t exec_define_builtins(miga_exec_t *executor, const miga_builtin_def_t *defs,
+                                           size_t count, size_t *failed_index)
+{
+    Expects_not_null(executor);
+
+    if (!defs && count > 0)
+        return MIGA_BUILTIN_BAD_DEFINITION;
+    for (size_t i = 0; i < count; i++)
+    {
+        miga_builtin_status_t st = exec_define_builtin(executor, &defs[i]);
+        if (st != MIGA_BUILTIN_OK)
+        {
+            if (failed_index)
+                *failed_index = i;
+            return st;
+        }
+    }
+    return MIGA_BUILTIN_OK;
+}
+
 bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_builtin_fn_t fn,
                                 miga_builtin_category_t category)
 {
@@ -889,7 +959,8 @@ bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_bu
             return false;
     }
 
-    return builtin_store_set(executor->builtins, name, fn, MIGA_BUILTIN_CATEGORY_REGULAR);
+    builtin_impl_t impl = {.fn = fn, .category = MIGA_BUILTIN_CATEGORY_REGULAR, .is_host = true};
+    return builtin_store_define(executor->builtins, name, &impl);
 }
 
 bool exec_unregister_builtin_cstr(miga_exec_t *executor, const char *name)

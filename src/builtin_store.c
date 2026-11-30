@@ -155,6 +155,26 @@ static bool ensure_capacity(builtin_store_t *store)
  * Lifecycle
  * ============================================================================ */
 
+/* Release what an entry owns: its user data (through its free callback), its
+ * strings and its name. Leaves the slot empty of contents. */
+static void entry_release(builtin_entry_t *e)
+{
+    if (e->free_user_data)
+        e->free_user_data(e->user_data);
+    xfree(e->provider);
+    xfree(e->synopsis);
+    xfree(e->name);
+    e->name = NULL;
+    e->fn = NULL;
+    e->ex_fn = NULL;
+    e->user_data = NULL;
+    e->free_user_data = NULL;
+    e->provider = NULL;
+    e->synopsis = NULL;
+    e->is_host = false;
+    e->disabled = false;
+}
+
 builtin_store_t *builtin_store_create(void)
 {
     builtin_store_t *store = xcalloc(1, sizeof(builtin_store_t));
@@ -184,8 +204,8 @@ void builtin_store_destroy(builtin_store_t **store_ptr)
 
     for (size_t i = 0; i < store->capacity; i++)
     {
-        if (store->entries[i].name)
-            xfree(store->entries[i].name);
+        if (store->entries[i].state == BUILTIN_SLOT_OCCUPIED)
+            entry_release(&store->entries[i]);
     }
 
     xfree(store->entries);
@@ -197,10 +217,9 @@ void builtin_store_destroy(builtin_store_t **store_ptr)
  * Mutation
  * ============================================================================ */
 
-bool builtin_store_set(builtin_store_t *store, const char *name, miga_builtin_fn_t fn,
-                       miga_builtin_category_t category)
+bool builtin_store_define(builtin_store_t *store, const char *name, const builtin_impl_t *impl)
 {
-    if (!store || !name || !fn)
+    if (!store || !name || !impl || (!impl->fn && !impl->ex_fn))
         return false;
 
     if (!ensure_capacity(store))
@@ -212,31 +231,45 @@ bool builtin_store_set(builtin_store_t *store, const char *name, miga_builtin_fn
 
     if (e->state == BUILTIN_SLOT_OCCUPIED)
     {
-        /* Replace existing entry — keep the name allocation. */
-        e->fn = fn;
-        e->category = category;
-        return true;
+        /* Replace: release the old definition, keeping the name allocation
+         * (and not freeing user data that the new definition reuses). */
+        char *keep_name = e->name;
+        e->name = NULL;
+        if (e->user_data == impl->user_data)
+            e->free_user_data = NULL;
+        entry_release(e);
+        e->name = keep_name;
     }
-
-    /* New entry.  If we're reusing a tombstone, adjust the count. */
-    if (e->state == BUILTIN_SLOT_TOMBSTONE)
-        store->tombstones--;
-
-    e->state = BUILTIN_SLOT_OCCUPIED;
-    e->hash = hash;
-    e->name = xstrdup(name);
-    e->fn = fn;
-    e->category = category;
-
-    if (!e->name)
+    else
     {
-        /* Allocation failed — revert. */
-        e->state = BUILTIN_SLOT_EMPTY;
-        return false;
+        /* New entry.  If we're reusing a tombstone, adjust the count. */
+        e->name = xstrdup(name);
+        if (!e->name)
+            return false;
+        if (e->state == BUILTIN_SLOT_TOMBSTONE)
+            store->tombstones--;
+        e->state = BUILTIN_SLOT_OCCUPIED;
+        e->hash = hash;
+        store->count++;
     }
 
-    store->count++;
+    e->fn = impl->fn;
+    e->ex_fn = impl->ex_fn;
+    e->user_data = impl->user_data;
+    e->free_user_data = impl->free_user_data;
+    e->provider = impl->provider ? xstrdup(impl->provider) : NULL;
+    e->synopsis = impl->synopsis ? xstrdup(impl->synopsis) : NULL;
+    e->category = impl->category;
+    e->is_host = impl->is_host;
+    e->disabled = false;
     return true;
+}
+
+bool builtin_store_set(builtin_store_t *store, const char *name, miga_builtin_fn_t fn,
+                       miga_builtin_category_t category)
+{
+    builtin_impl_t impl = {.fn = fn, .category = category};
+    return builtin_store_define(store, name, &impl);
 }
 
 bool builtin_store_remove(builtin_store_t *store, const char *name)
@@ -251,9 +284,7 @@ bool builtin_store_remove(builtin_store_t *store, const char *name)
     if (e->state != BUILTIN_SLOT_OCCUPIED)
         return false;
 
-    xfree(e->name);
-    e->name = NULL;
-    e->fn = NULL;
+    entry_release(e);
     e->state = BUILTIN_SLOT_TOMBSTONE;
 
     store->count--;
@@ -269,13 +300,9 @@ void builtin_store_clear(builtin_store_t *store)
 
     for (size_t i = 0; i < store->capacity; i++)
     {
-        if (store->entries[i].name)
-        {
-            xfree(store->entries[i].name);
-            store->entries[i].name = NULL;
-        }
+        if (store->entries[i].state == BUILTIN_SLOT_OCCUPIED)
+            entry_release(&store->entries[i]);
         store->entries[i].state = BUILTIN_SLOT_EMPTY;
-        store->entries[i].fn = NULL;
     }
 
     store->count = 0;
@@ -294,7 +321,27 @@ bool builtin_store_has(const builtin_store_t *store, const char *name)
     uint32_t hash = fnv1a_hash(name);
     size_t slot = find_slot(store->entries, store->capacity, name, hash);
 
-    return store->entries[slot].state == BUILTIN_SLOT_OCCUPIED;
+    return store->entries[slot].state == BUILTIN_SLOT_OCCUPIED && !store->entries[slot].disabled;
+}
+
+bool builtin_store_has_entry(const builtin_store_t *store, const char *name)
+{
+    if (!store || !name)
+        return false;
+    uint32_t hash = fnv1a_hash(name);
+    return store->entries[find_slot(store->entries, store->capacity, name, hash)].state ==
+           BUILTIN_SLOT_OCCUPIED;
+}
+
+const builtin_entry_t *builtin_store_find(const builtin_store_t *store, const char *name)
+{
+    if (!store || !name)
+        return NULL;
+
+    uint32_t hash = fnv1a_hash(name);
+    size_t slot = find_slot(store->entries, store->capacity, name, hash);
+    const builtin_entry_t *e = &store->entries[slot];
+    return (e->state == BUILTIN_SLOT_OCCUPIED && !e->disabled) ? e : NULL;
 }
 
 miga_builtin_fn_t builtin_store_get(const builtin_store_t *store, const char *name)
@@ -306,7 +353,7 @@ miga_builtin_fn_t builtin_store_get(const builtin_store_t *store, const char *na
     size_t slot = find_slot(store->entries, store->capacity, name, hash);
     const builtin_entry_t *e = &store->entries[slot];
 
-    if (e->state == BUILTIN_SLOT_OCCUPIED)
+    if (e->state == BUILTIN_SLOT_OCCUPIED && !e->disabled)
         return e->fn;
 
     return NULL;
@@ -322,7 +369,7 @@ bool builtin_store_lookup(const builtin_store_t *store, const char *name, miga_b
     size_t slot = find_slot(store->entries, store->capacity, name, hash);
     const builtin_entry_t *e = &store->entries[slot];
 
-    if (e->state != BUILTIN_SLOT_OCCUPIED)
+    if (e->state != BUILTIN_SLOT_OCCUPIED || e->disabled)
         return false;
 
     if (fn_out)
@@ -357,7 +404,7 @@ void builtin_store_for_each(const builtin_store_t *store, builtin_store_iter_fn_
     for (size_t i = 0; i < store->capacity; i++)
     {
         const builtin_entry_t *e = &store->entries[i];
-        if (e->state == BUILTIN_SLOT_OCCUPIED)
+        if (e->state == BUILTIN_SLOT_OCCUPIED && !e->disabled)
             callback(e->name, e->fn, e->category, context);
     }
 }
@@ -384,9 +431,13 @@ FILE *builtin_stderr(miga_frame_t *frame)
     return frame_stderr(frame);
 }
 
-int builtin_run(miga_frame_t *frame, miga_builtin_fn_t fn, const char *name, strlist_t *args)
+int builtin_run(miga_frame_t *frame, const builtin_entry_t *entry, const char *name, strlist_t *args)
 {
-    int status = (*fn)(frame, args);
+    /* Copied first: the builtin may change the store (and move the entry) */
+    miga_builtin_fn_t fn = entry->fn;
+    miga_builtin_ex_fn_t ex_fn = entry->ex_fn;
+    void *user_data = entry->user_data;
+    int status = ex_fn ? ex_fn(frame, args, user_data) : fn(frame, args);
 
     FILE *out = builtin_stdout(frame);
     errno = 0;

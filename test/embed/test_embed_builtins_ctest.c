@@ -51,6 +51,36 @@ static int host_greet(miga_frame_t *frame, strlist_t *args)
     return 0;
 }
 
+typedef struct counter_t
+{
+    int calls;
+    int freed;
+} counter_t;
+
+static int host_count(miga_frame_t *frame, strlist_t *args, void *user_data)
+{
+    (void)frame;
+    counter_t *c = user_data;
+    c->calls += strlist_size(args);
+    return 0;
+}
+
+static void host_count_free(void *user_data)
+{
+    ((counter_t *)user_data)->freed++;
+}
+
+static miga_builtin_def_t count_def(const char *name, counter_t *c, unsigned flags)
+{
+    miga_builtin_def_t d = {.struct_size = sizeof(miga_builtin_def_t),
+                            .name = name,
+                            .fn = host_count,
+                            .user_data = c,
+                            .free_user_data = host_count_free,
+                            .flags = flags};
+    return d;
+}
+
 static void reset(void)
 {
     echo_calls = 0;
@@ -219,6 +249,89 @@ CTEST(test_unflushed_host_output)
     exec_destroy(&ex);
 }
 
+/* A definition's user data reaches the builtin; its free callback runs when
+ * the definition is replaced and when the executor is destroyed. */
+CTEST(test_define_user_data)
+{
+    counter_t a = {0, 0}, b = {0, 0};
+    miga_exec_t *ex = exec_create();
+    miga_builtin_def_t d = count_def("count", &a, 0);
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK, "defining count succeeds");
+    exec_setup_noninteractive(ex);
+    exec_execute_command_string(ex, "count x y");
+    CTEST_ASSERT_EQ(ctest, a.calls, 3, "count got its user data and arguments");
+
+    d = count_def("count", &b, 0);
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_EXISTS,
+                    "redefining without REPLACE is refused");
+    d.flags = MIGA_BUILTIN_FLAG_REPLACE;
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK, "redefining with REPLACE succeeds");
+    CTEST_ASSERT_EQ(ctest, a.freed, 1, "the replaced user data was freed");
+    exec_execute_command_string(ex, "count");
+    CTEST_ASSERT_EQ(ctest, b.calls, 1, "the new definition runs");
+
+    exec_destroy(&ex);
+    CTEST_ASSERT_EQ(ctest, b.freed, 1, "destroying the executor frees the user data");
+    CTEST_ASSERT_EQ(ctest, a.freed, 1, "the old user data was freed only once");
+}
+
+/* Overriding a regular migash builtin needs REPLACE, before setup as after. */
+CTEST(test_define_override_needs_replace)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    miga_builtin_def_t d = count_def("echo", &c, 0);
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_EXISTS,
+                    "overriding echo before setup without REPLACE is refused");
+    d.flags = MIGA_BUILTIN_FLAG_REPLACE;
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_OK, "overriding echo with REPLACE succeeds");
+    exec_setup_noninteractive(ex);
+    exec_execute_command_string(ex, "echo hi");
+    CTEST_ASSERT_EQ(ctest, c.calls, 2, "the host echo ran");
+    exec_destroy(&ex);
+}
+
+/* Names and definitions that are refused. */
+CTEST(test_define_refused)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    const char *invalid[] = {"", "a/b", "a=b", "a b", "a'b", "a$b", "a`b"};
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++)
+    {
+        miga_builtin_def_t d = count_def(invalid[i], &c, MIGA_BUILTIN_FLAG_REPLACE);
+        CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_INVALID_NAME, "an invalid name is refused");
+    }
+    miga_builtin_def_t d = count_def("while", &c, MIGA_BUILTIN_FLAG_REPLACE);
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_RESERVED_WORD, "a reserved word is refused");
+    d = count_def("export", &c, MIGA_BUILTIN_FLAG_REPLACE);
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_SPECIAL, "a special builtin is refused");
+    d = count_def("ok_name", &c, 0);
+    d.struct_size = sizeof(miga_builtin_def_t) - 1;
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_BAD_DEFINITION, "a wrong struct_size is refused");
+    d = count_def("ok_name", &c, 0);
+    d.fn = NULL;
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, &d), MIGA_BUILTIN_BAD_DEFINITION, "a NULL function is refused");
+    CTEST_ASSERT_EQ(ctest, exec_define_builtin(ex, NULL), MIGA_BUILTIN_BAD_DEFINITION, "a NULL definition is refused");
+    CTEST_ASSERT_EQ(ctest, c.freed, 0, "refused definitions' user data is not freed");
+    exec_destroy(&ex);
+}
+
+/* A table of definitions stops at the first refused one and reports it. */
+CTEST(test_define_table)
+{
+    counter_t c = {0, 0};
+    miga_exec_t *ex = exec_create();
+    miga_builtin_def_t defs[3] = {count_def("one", &c, 0), count_def("trap", &c, 0), count_def("three", &c, 0)};
+    defs[0].free_user_data = NULL;
+    size_t bad = 99;
+    CTEST_ASSERT_EQ(ctest, exec_define_builtins(ex, defs, 3, &bad), MIGA_BUILTIN_SPECIAL, "the table is refused");
+    CTEST_ASSERT_EQ(ctest, bad, (size_t)1, "the refused definition is reported");
+    CTEST_ASSERT(ctest, exec_has_builtin_cstr(ex, "one"), "the definition before it stays");
+    CTEST_ASSERT(ctest, !exec_has_builtin_cstr(ex, "three"), "the definition after it was not made");
+    exec_destroy(&ex);
+}
+
 int main(void)
 {
     miga_arena_init();
@@ -231,6 +344,10 @@ int main(void)
         CTEST_ENTRY(test_unregister_regular),
         CTEST_ENTRY(test_builtin_streams),
         CTEST_ENTRY(test_unflushed_host_output),
+        CTEST_ENTRY(test_define_user_data),
+        CTEST_ENTRY(test_define_override_needs_replace),
+        CTEST_ENTRY(test_define_refused),
+        CTEST_ENTRY(test_define_table),
         NULL,
     };
     int result = ctest_run_suite(suite);
