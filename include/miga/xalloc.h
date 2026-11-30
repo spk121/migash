@@ -95,10 +95,10 @@ typedef struct miga_arena_t
     bool mutex_initialized; // true after miga_mutex_init has been called on mtx
     char reserved[4];
     miga_mutex_t mtx;
-    miga_arena_alloc_t *allocated_ptrs; // dynamically resized sorted array
+    miga_arena_alloc_t *allocated_ptrs; // hash table of live blocks (allocated_cap slots)
     long allocated_count;
     long allocated_cap;
-    long initial_cap;     // initial capacity for allocated_ptrs array
+    long initial_cap;     // initial table size (a power of two)
     long max_allocations; // maximum number of allocations allowed
     miga_arena_resource_cleanup_fn resource_cleanup;
     void *resource_cleanup_user_data;

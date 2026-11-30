@@ -82,22 +82,23 @@ static void strncpy_t(char *s1, const char *s2, int n)
     s1[n - 1] = '\0';
 }
 
-static int ptr_compare(const void *a, const void *b)
-{
-    const miga_arena_alloc_t *pa = (const miga_arena_alloc_t *)a;
-    const miga_arena_alloc_t *pb = (const miga_arena_alloc_t *)b;
-    return (pa->ptr > pb->ptr) - (pa->ptr < pb->ptr);
-}
-#else
-static int ptr_compare(const void *a, const void *b)
-{
-    const void *pa = *(const void **)a;
-    const void *pb = *(const void **)b;
-    return (pa > pb) - (pa < pb);
-}
 #endif
 
-// Find index of pointer p (returns -1 if not found)
+/* The live allocations are kept in an open-addressing hash table keyed by
+ * pointer (linear probing; the capacity is a power of two and the table is
+ * at most half full; an empty slot has ptr == NULL). Lookup, insertion and
+ * removal take constant time, so a program with many live blocks does not
+ * slow down quadratically as it would with a sorted array. */
+static long slot_of(const miga_arena_t *arena, const void *p)
+{
+    uint64_t h = (uint64_t)(uintptr_t)p;
+    h ^= h >> 33;
+    h *= UINT64_C(0xff51afd7ed558ccd);
+    h ^= h >> 33;
+    return (long)(h & (uint64_t)(arena->allocated_cap - 1));
+}
+
+// Find the slot of pointer p (returns -1 if not found)
 static long find_ptr(miga_arena_t *arena, const void *p)
 {
     if (!p)
@@ -105,36 +106,40 @@ static long find_ptr(miga_arena_t *arena, const void *p)
         fprintf(stderr, "find_ptr: NULL pointer passed\n");
         abort();
     }
-    // binary search because list is kept sorted
-    miga_arena_alloc_t key = {.ptr = (void *)p};
-    miga_arena_alloc_t *res = bsearch(&key, arena->allocated_ptrs, arena->allocated_count,
-                                 sizeof(miga_arena_alloc_t), ptr_compare);
-    if (!res)
+    if (arena->allocated_cap == 0 || !arena->allocated_ptrs)
         return -1;
-    return (long)(res - arena->allocated_ptrs);
+    long mask = arena->allocated_cap - 1;
+    for (long i = slot_of(arena, p);; i = (i + 1) & mask)
+    {
+        if (arena->allocated_ptrs[i].ptr == p)
+            return i;
+        if (arena->allocated_ptrs[i].ptr == NULL)
+            return -1;
+    }
 }
 
-static long find_insertion_index(miga_arena_t *arena, void *new_ptr)
+/* Move every entry into a table of new_cap slots. Returns false if the new
+ * table cannot be allocated. */
+static bool rehash(miga_arena_t *arena, long new_cap)
 {
-    if (arena->allocated_count == 0)
-        return 0;
-
-    long low = 0;
-    long high = arena->allocated_count;
-
-    while (low < high)
+    miga_arena_alloc_t *old = arena->allocated_ptrs;
+    long old_cap = arena->allocated_cap;
+    miga_arena_alloc_t *table = calloc((size_t)new_cap, sizeof(miga_arena_alloc_t));
+    if (!table)
+        return false;
+    arena->allocated_ptrs = table;
+    arena->allocated_cap = new_cap;
+    for (long i = 0; i < old_cap; i++)
     {
-        long mid = (low + high) / 2;
-        if (new_ptr < arena->allocated_ptrs[mid].ptr)
-        {
-            high = mid;
-        }
-        else
-        {
-            low = mid + 1;
-        }
+        if (!old[i].ptr)
+            continue;
+        long j = slot_of(arena, old[i].ptr);
+        while (table[j].ptr)
+            j = (j + 1) & (new_cap - 1);
+        table[j] = old[i];
     }
-    return low;
+    free(old);
+    return true;
 }
 
 // -------------------------------------------------------------
@@ -281,8 +286,10 @@ static bool insert_ptr(miga_arena_t *arena, void *p, size_t size)
 #ifdef MIGA_ARENA_DEBUG
     // Check for ANY overlap with existing allocations.
     // Yes, I know this is O(n^2) in the worst case, but this is only debug mode.
-    for (long i = 0; i < arena->allocated_count; i++)
+    for (long i = 0; i < arena->allocated_cap; i++)
     {
+        if (!arena->allocated_ptrs[i].ptr)
+            continue;
         void *old_begin = arena->allocated_ptrs[i].ptr;
         void *old_end = (void *)((char *)old_begin + arena->allocated_ptrs[i].size);
         void *new_begin = p;
@@ -311,34 +318,23 @@ static bool insert_ptr(miga_arena_t *arena, void *p, size_t size)
         return false;
     }
 
-    // Note that we can't use xrealloc here because it would call insert_ptr again.
-    if (arena->allocated_count == arena->allocated_cap)
+    // Keep the table at most half full. (Note that we can't use xrealloc here
+    // because it would call insert_ptr again.)
+    if (arena->allocated_cap == 0 || (arena->allocated_count + 1) * 2 > arena->allocated_cap)
     {
-        long new_cap = (arena->allocated_cap > 0) ? arena->allocated_cap * 2 : arena->initial_cap;
-        if (new_cap > arena->max_allocations)
-            new_cap = arena->max_allocations;
-        miga_arena_alloc_t *new_ptrs = calloc(new_cap, sizeof(miga_arena_alloc_t));
-        if (!new_ptrs)
+        long new_cap = arena->allocated_cap > 0 ? arena->allocated_cap * 2 : arena->initial_cap;
+        if (!rehash(arena, new_cap))
         {
             if (!arena->rollback_in_progress)
                 arena_oom_bail(arena);
             return false;
         }
-        memmove(new_ptrs, arena->allocated_ptrs, arena->allocated_count * sizeof(miga_arena_alloc_t));
-        free(arena->allocated_ptrs);
-        arena->allocated_ptrs = new_ptrs;
-        arena->allocated_cap = new_cap;
     }
 
-    // Find insertion position with binary search
-    long idx = find_insertion_index(arena, p);
-
-    // Shift everything right one position
-    if (idx < arena->allocated_count)
-    {
-        memmove(arena->allocated_ptrs + idx + 1, arena->allocated_ptrs + idx,
-                (arena->allocated_count - idx) * sizeof(miga_arena_alloc_t));
-    }
+    // Find a free slot
+    long idx = slot_of(arena, p);
+    while (arena->allocated_ptrs[idx].ptr)
+        idx = (idx + 1) & (arena->allocated_cap - 1);
     arena->allocated_ptrs[idx].ptr = p;
 #if defined(MIGA_ARENA_STATS) && !defined(MIGA_ARENA_DEBUG)
     arena->allocated_ptrs[idx].size = size;
@@ -356,10 +352,10 @@ static bool insert_ptr(miga_arena_t *arena, void *p, size_t size)
     return true;
 }
 
-// Remove pointer at index idx (fast removal, preserves order)
+// Remove the pointer in slot idx
 static void remove_ptr_at(miga_arena_t *arena, long idx)
 {
-    if (idx < 0 || idx >= arena->allocated_count)
+    if (idx < 0 || idx >= arena->allocated_cap || !arena->allocated_ptrs[idx].ptr)
     {
         fprintf(stderr, "remove_ptr_at: invalid index %ld\n", idx);
         abort();
@@ -367,8 +363,21 @@ static void remove_ptr_at(miga_arena_t *arena, long idx)
 #ifdef MIGA_ARENA_STATS
     stats_remove_block(arena, arena->allocated_ptrs[idx].size);
 #endif
-    memmove(arena->allocated_ptrs + idx, arena->allocated_ptrs + idx + 1,
-            (arena->allocated_count - idx - 1) * sizeof(miga_arena_alloc_t));
+    /* Backward-shift deletion: move later entries of the probe run into the
+     * hole when their home slot allows, so lookups never stop early. */
+    long mask = arena->allocated_cap - 1;
+    long hole = idx;
+    for (long j = (idx + 1) & mask; arena->allocated_ptrs[j].ptr; j = (j + 1) & mask)
+    {
+        long home = slot_of(arena, arena->allocated_ptrs[j].ptr);
+        bool movable = (j > hole) ? (home <= hole || home > j) : (home <= hole && home > j);
+        if (movable)
+        {
+            arena->allocated_ptrs[hole] = arena->allocated_ptrs[j];
+            hole = j;
+        }
+    }
+    memset(&arena->allocated_ptrs[hole], 0, sizeof(miga_arena_alloc_t));
     arena->allocated_count--;
 }
 
@@ -701,20 +710,22 @@ void arena_reset_ex(miga_arena_t *arena)
     arena->stats.resets++;
 #endif
 
-    // Free from the end to avoid expensive memmove on every removal
 #ifdef MIGA_ARENA_DEBUG
-    for (long i = 0; i < arena->allocated_count; i++)
+    for (long i = 0; i < arena->allocated_cap; i++)
     {
+        if (!arena->allocated_ptrs[i].ptr)
+            continue;
         fprintf(stderr, "LEAK: %p %s:%d %zu\n", arena->allocated_ptrs[i].ptr,
                 arena->allocated_ptrs[i].file, arena->allocated_ptrs[i].line,
                 arena->allocated_ptrs[i].size);
     }
 #endif
-    while (arena->allocated_count > 0)
+    for (long i = 0; i < arena->allocated_cap; i++)
     {
-        void *p = arena->allocated_ptrs[--arena->allocated_count].ptr;
-        free(p);
+        if (arena->allocated_ptrs[i].ptr)
+            free(arena->allocated_ptrs[i].ptr);
     }
+    arena->allocated_count = 0;
 
     free(arena->allocated_ptrs);
     arena->allocated_ptrs = NULL;
@@ -883,8 +894,9 @@ void arena_stats_foreach_live_ex(miga_arena_t *arena, miga_arena_live_block_fn f
     }
     ensure_mutex(arena);
     miga_mutex_lock(&arena->mtx);
-    for (long i = 0; i < arena->allocated_count; i++)
-        fn(arena->allocated_ptrs[i].ptr, arena->allocated_ptrs[i].size, user_data);
+    for (long i = 0; i < arena->allocated_cap; i++)
+        if (arena->allocated_ptrs[i].ptr)
+            fn(arena->allocated_ptrs[i].ptr, arena->allocated_ptrs[i].size, user_data);
     miga_mutex_unlock(&arena->mtx);
 }
 
