@@ -31,9 +31,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Code health
 
-- **Dead code.** `shell_feed_line()` and `shell_run_script()` in `src/shell.c`
-  are `TODO` stubs that return success without doing anything; nothing calls
-  them.
 - **Naming.** The GNUmakefile's coverage title and help text say `mgsh`, and
   the unit tests live in `test/mgsh/`.
 - **Repository hygiene.** `.vscode/`, `.dir-locals.el` and the one-off

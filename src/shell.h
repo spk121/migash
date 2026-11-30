@@ -93,18 +93,12 @@ void     shell_destroy(shell_t **sh);
 // It is called when a catastrophic OOM occurs.
 void shell_cleanup(void *sh_ptr);
 
-// Feeds a single line and processes if complete.
-// Returns SH_INCOMPLETE if the shell expects more input.
-// If line_num is non-zero, it's used for error reporting.
-sh_status_t shell_feed_line(shell_t *sh, const char *line, int line_num);
-
 // Runs the shell. This handles prompts, input reading, etc.
 // It chooses between interactive and non-interactive modes
 // based on sh->cfg.mode.
 sh_status_t shell_execute(shell_t *sh);
 
-// If shell_feed_line returns SH_OK and a command is complete,
-// the shell has already executed it. Errors are reported via sh->error.
+// The message of the last error, if any.
 const char *shell_last_error(shell_t *sh);
 
 /* Exit status the shell process should return after shell_execute(). */
@@ -112,9 +106,6 @@ int shell_get_exit_code(const shell_t *sh);
 
 // Clear the last error message.
 void shell_reset_error(shell_t *sh);
-
-// Process a full script buffer (no prompt logic).
-sh_status_t shell_run_script(shell_t *sh, const char *script);
 
 // Various getters/setters and helpers
 const char *shell_get_ps1(const shell_t *sh);
