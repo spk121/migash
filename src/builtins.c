@@ -3457,6 +3457,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
     string_t *opts = string_create_from_cstr("LPe");
     struct getopt_state state;
     getopt_state_init(&state);
+    state.opterr = 0; /* the message is printed below */
     while ((c = getopt_r_string(args, opts, &state)) != -1)
     {
         switch (c)
@@ -3473,7 +3474,7 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
             flag_e = true;
             break;
         case '?':
-            fprintf(stderr, "cd: unrecognized option: '-%c'\n", state.optopt);
+            fprintf(stderr, "cd: -%c: invalid option\n", state.optopt);
             flag_err++;
             break;
         }
@@ -3681,6 +3682,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
     string_t *opts = string_create_from_cstr("LP");
     struct getopt_state state;
     getopt_state_init(&state);
+    state.opterr = 0; /* the message is printed below */
     while ((c = getopt_r_string(args, opts, &state)) != -1)
     {
         switch (c)
@@ -3694,7 +3696,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
             flag_L = false;
             break;
         case '?':
-            fprintf(stderr, "pwd: unrecognized option: '-%c'\n", state.optopt);
+            fprintf(stderr, "pwd: -%c: invalid option\n", state.optopt);
             flag_err++;
             break;
         }
