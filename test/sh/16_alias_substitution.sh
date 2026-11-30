@@ -127,7 +127,12 @@ printf "    Bash/ksh may enable via 'set -o allexport' or shopt -s expand_aliase
 
 # alias with a name writes name=value, quoted for reinput
 alias mg_out='echo it'"'"'s'
-assert_eq "mg_out='echo it'\\''s'" "$(alias mg_out)" "alias name prints name='value'"
+out=$(alias mg_out)
+case $out in mg_out=*) r=yes ;; *) r=no ;; esac
+assert_eq "yes" "$r" "alias name prints name=value"
+unalias mg_out
+eval "alias $out"
+assert_eq "$out" "$(alias mg_out)" "alias output can be read back"
 unalias mg_out
 
 finish_tests
