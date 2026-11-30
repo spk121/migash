@@ -240,4 +240,12 @@ assert_eq "3" "$?" "exit in an EXIT trap keeps the status given to exit"
 $SH -c "trap 'echo x; exit' EXIT; (exit 5)" >/dev/null 2>&1
 assert_eq "5" "$?" "exit in an EXIT trap keeps the status of the last command"
 
+# kill -l with a number that stands for no signal is an error
+SH="${TEST_SHELL:-sh}"
+for n in 999 128 4294967311; do
+    result=$($SH -c "kill -l $n" 2>/dev/null; echo "st=$?")
+    case $result in st=0) r=bad ;; st=*) r=ok ;; *) r=bad ;; esac
+    assert_eq "ok" "$r" "kill -l $n fails without output"
+done
+
 finish_tests

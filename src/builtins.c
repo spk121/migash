@@ -4104,19 +4104,17 @@ static void kill_list_signals(FILE *out)
 /**
  * Convert exit status to signal name (for -l option with argument).
  */
-static void kill_list_signal_for_status(FILE *out, int status)
+/* kill -l exit_status: print the name of the signal a signal number or an
+ * exit status (128 + signal number) stands for. Returns false, printing
+ * nothing, when it stands for no signal. */
+static bool kill_list_signal_for_status(FILE *out, int status)
 {
-    /* If status > 128, it's 128 + signal_number */
     int signum = (status > 128) ? (status - 128) : status;
-    const char *name = kill_signal_number_to_name(signum);
-    if (name)
-    {
-        fprintf(out, "%s\n", name);
-    }
-    else
-    {
-        fprintf(out, "%d\n", signum);
-    }
+    const char *name = signum > 0 ? kill_signal_number_to_name(signum) : NULL;
+    if (!name)
+        return false;
+    fprintf(out, "%s\n", name);
+    return true;
 }
 
 /**
@@ -4434,7 +4432,12 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
                 }
                 else
                 {
-                    kill_list_signal_for_status(out, (int)val);
+                    if (val < 0 || val > INT_MAX || !kill_list_signal_for_status(out, (int)val))
+                    {
+                        fprintf(builtin_stderr(frame), "kill: %s: invalid signal specification\n",
+                                string_cstr(arg_str));
+                        exit_status = 1;
+                    }
                 }
             }
         }
