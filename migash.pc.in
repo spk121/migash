@@ -7,4 +7,4 @@ Name: migash
 Description: The miga-shell POSIX Shell library
 Version: @VERSION@
 Libs: -L${libdir} -lmigash
-Cflags: -I${includedir}
+Cflags: -I${includedir}/migash
