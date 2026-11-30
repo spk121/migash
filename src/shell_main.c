@@ -163,6 +163,7 @@ static void print_usage(const string_t *prog)
     fprintf(stderr, "Usage: %s [options] [command_file [argument ...]]\n", p);
     fprintf(stderr, "       %s [options] -c command_string [command_name [argument ...]]\n", p);
     fprintf(stderr, "       %s [options] -s [argument ...]\n", p);
+    fprintf(stderr, "       %s --version\n", p);
     fprintf(stderr, "\nOptions (can use - or + prefix):\n");
     fprintf(stderr, "  -a/+a           allexport\n");
     fprintf(stderr, "  -b/+b           (b flag)\n");
@@ -183,6 +184,13 @@ static void print_usage(const string_t *prog)
 
 int exec_shell_main(int argc, char **argv, exec_init_fn_t init, void *context)
 {
+    /* --version, as the first argument (as in other shells) */
+    if (argc >= 2 && strcmp(argv[1], "--version") == 0)
+    {
+        printf("migash %s\n", MIGA_VERSION);
+        return fflush(stdout) == 0 && !ferror(stdout) ? 0 : 1;
+    }
+
     /* The process environment (ISO C offers no way to enumerate it) */
 #if defined(MIGA_POSIX_API)
     char **envp = environ;

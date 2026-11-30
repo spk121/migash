@@ -131,9 +131,12 @@ ifeq ($(ENABLE_ARENA_STATS),1)
 else
   ARENA_STATS_DEFINE := /* \#undef MIGA_ARENA_STATS */
 endif
-$(CONFIG_HEADER): include/miga/migaconf.h.in
+# The version, from the project() line of CMakeLists.txt
+VERSION := $(shell sed -n 's/^project.migash VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+$(CONFIG_HEADER): include/miga/migaconf.h.in CMakeLists.txt
 	sed -e 's|@CONFIG_DEFINE@|#define $(API_MACRO) 1|' \
-	    -e 's|@ARENA_STATS_DEFINE@|$(ARENA_STATS_DEFINE)|' $< > $@
+	    -e 's|@ARENA_STATS_DEFINE@|$(ARENA_STATS_DEFINE)|' \
+	    -e 's|@VERSION@|$(VERSION)|' $< > $@
 
 # --------------------------------------------------------------------------
 # Source lists (mirroring the CMake structure)
