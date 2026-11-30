@@ -268,6 +268,16 @@ void trap_store_clear_any_pending(void)
     g_any_pending = 0;
 }
 
+int trap_store_first_pending(void)
+{
+    if (!g_any_pending || !g_pending_flags)
+        return 0;
+    for (int i = 1; i < g_pending_count; i++)
+        if (g_pending_flags[i])
+            return i;
+    return 0;
+}
+
 static void note_pending(int signal_number)
 {
     if (g_pending_flags && signal_number > 0 && signal_number < g_pending_count)
@@ -284,6 +294,7 @@ void trap_handler(int signal, siginfo_t *info, void *context)
     (void)context;
     note_pending(signal);
 }
+
 #elifdef TRAP_USE_UCRT_SIGNALS
 int trap_handler(int signo, int fpe_code)
 {
@@ -301,6 +312,27 @@ void trap_handler(int signo)
     signal(signo, trap_handler);
 }
 #endif
+
+void trap_store_set_interruptible(bool interruptible)
+{
+#ifdef TRAP_USE_POSIX_SIGNALS
+    for (int sig = 1; sig < g_pending_count; sig++) /* the signal range (NSIG) */
+    {
+        struct sigaction sa;
+        if (sigaction(sig, NULL, &sa) != 0)
+            continue;
+        if (!(sa.sa_flags & SA_SIGINFO) || sa.sa_sigaction != trap_handler)
+            continue;
+        if (interruptible)
+            sa.sa_flags &= ~SA_RESTART;
+        else
+            sa.sa_flags |= SA_RESTART;
+        sigaction(sig, &sa, NULL);
+    }
+#else
+    (void)interruptible;
+#endif
+}
 
 // ============================================================================
 // Set/Get Functions

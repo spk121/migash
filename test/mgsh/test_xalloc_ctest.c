@@ -214,6 +214,57 @@ CTEST(test_arena_multiple_allocs)
     (void)ctest;
 }
 
+// Many live blocks freed and reallocated in a scrambled order: exercises the
+// hash table of live blocks (lookup after collisions, backward-shift deletion,
+// growth) and checks that every block keeps its contents and is found again.
+CTEST(test_arena_many_blocks_scrambled)
+{
+    miga_arena_t arena = {0};
+    arena_init_ex(&arena);
+
+    if (setjmp(arena.rollback_point) == 0)
+    {
+        enum { N = 5000 };
+        static unsigned char *ptrs[N];
+        for (int i = 0; i < N; i++)
+        {
+            ptrs[i] = TEST_ARENA_XMALLOC(&arena, (size_t)(i % 37) + 1);
+            ptrs[i][0] = (unsigned char)(i & 0xff);
+        }
+        CTEST_ASSERT_EQ(ctest, (long)N, arena.allocated_count, "all blocks tracked");
+
+        // Free a scrambled half (i * 7919 mod N visits every index once)
+        for (int k = 0; k < N / 2; k++)
+        {
+            int i = (int)(((long)k * 7919) % N);
+            TEST_ARENA_XFREE(&arena, ptrs[i]);
+            ptrs[i] = NULL;
+        }
+        CTEST_ASSERT_EQ(ctest, (long)(N - N / 2), arena.allocated_count, "half freed");
+
+        // The survivors are still found (realloc looks them up) and intact
+        bool intact = true;
+        for (int i = 0; i < N; i++)
+        {
+            if (!ptrs[i])
+                continue;
+            ptrs[i] = TEST_ARENA_XREALLOC(&arena, ptrs[i], 64);
+            if (ptrs[i][0] != (unsigned char)(i & 0xff))
+                intact = false;
+        }
+        CTEST_ASSERT_TRUE(ctest, intact, "surviving blocks keep their contents");
+        CTEST_ASSERT_EQ(ctest, (long)(N - N / 2), arena.allocated_count, "realloc keeps the count");
+
+        // Free the rest in reverse order
+        for (int i = N - 1; i >= 0; i--)
+            if (ptrs[i])
+                TEST_ARENA_XFREE(&arena, ptrs[i]);
+        CTEST_ASSERT_EQ(ctest, 0L, arena.allocated_count, "everything freed");
+    }
+
+    arena_end_ex(&arena);
+}
+
 // Test that NULL can be safely passed to TEST_ARENA_XFREE
 CTEST(test_arena_xfree_null)
 {
@@ -392,6 +443,7 @@ int main(int argc, char **argv)
         CTEST_ENTRY(test_arena_xfree_tracking),
         CTEST_ENTRY(test_arena_lifecycle),
         CTEST_ENTRY(test_arena_multiple_allocs),
+        CTEST_ENTRY(test_arena_many_blocks_scrambled),
         CTEST_ENTRY(test_arena_xfree_null),
 #ifdef MIGA_ARENA_STATS
         CTEST_ENTRY(test_arena_stats_counters),

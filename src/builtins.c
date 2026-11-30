@@ -51,6 +51,7 @@
 #include "miga/frame.h"
 #include "exec_types_internal.h"
 #include "exec_frame.h"
+#include "trap_store.h"
 #include "func_store.h"
 #include "job_store.h"
 #include "lib.h"
@@ -606,9 +607,9 @@ int builtin_exit(miga_frame_t *frame, const strlist_t *args)
     if (frame->executor && frame->executor->exit_requested)
         exit_status = frame->executor->last_exit_status;
 
-    // Reap background jobs
+    // Reap background jobs; only an interactive shell reports them
     if (frame->executor)
-        exec_reap_background_jobs(frame->executor, true);
+        exec_reap_background_jobs(frame->executor, frame->executor->is_interactive);
 
     // Unwind every frame to the top level and have the main loop stop, so
     // that the shell ends through its normal shutdown (freeing its memory,
@@ -4490,19 +4491,39 @@ static int wait_job_status(const job_t *job)
     return last->exit_status;
 }
 
+/* The trapped signal that interrupted the wait utility, or 0 (XCU wait: when
+ * a trapped signal arrives, wait returns at once with a status above 128 and
+ * the trap action runs). */
+static int g_wait_signal = 0;
+
 #ifdef MIGA_POSIX_API
+/* waitpid() failed with EINTR: true to retry, false if a trapped signal
+ * arrived and the wait must end. */
+static bool wait_retry_after_eintr(void)
+{
+    int sig = trap_store_first_pending();
+    if (sig > 0)
+    {
+        g_wait_signal = sig;
+        return false;
+    }
+    return true;
+}
+
 /* Wait for one process of a job and record how it ended. A process the
  * reaper collected already has its status recorded; one that is no longer
  * our child for another reason is recorded as status 127. */
 static void wait_for_job_process(job_store_t *jobs, process_t *proc)
 {
-    if (proc->state == JOB_DONE || proc->state == JOB_TERMINATED)
+    if (proc->state == JOB_DONE || proc->state == JOB_TERMINATED || g_wait_signal)
         return;
     int status;
     pid_t result;
     do
         result = waitpid(proc->pid, &status, 0);
-    while (result == -1 && errno == EINTR);
+    while (result == -1 && errno == EINTR && wait_retry_after_eintr());
+    if (g_wait_signal)
+        return;
 
     if (result == proc->pid && WIFEXITED(status))
         job_store_set_process_state(jobs, proc->pid, JOB_DONE, WEXITSTATUS(status));
@@ -4549,7 +4570,8 @@ static int wait_for_job(miga_frame_t *frame, int job_id, const char *target_str)
         /* Wait for any process in the job's process group */
         int status;
         pid_t result;
-        while ((result = waitpid(-job->pgid, &status, 0)) > 0 || (result == -1 && errno == EINTR))
+        while ((result = waitpid(-job->pgid, &status, 0)) > 0 ||
+               (result == -1 && errno == EINTR && wait_retry_after_eintr()))
         {
             if (result > 0)
             {
@@ -4654,8 +4676,10 @@ static int wait_for_pid(miga_frame_t *frame, intptr_t pid, const char *target_st
     pid_t result;
     do
         result = waitpid((pid_t)pid, &status, 0);
-    while (result == -1 && errno == EINTR);
+    while (result == -1 && errno == EINTR && wait_retry_after_eintr());
 
+    if (result == -1 && g_wait_signal)
+        return 128 + g_wait_signal;
     if (result == -1)
     {
         if (errno == ECHILD)
@@ -4741,7 +4765,8 @@ static int wait_for_all(miga_frame_t *frame)
     pid_t result;
 
     /* Wait for all child processes */
-    while ((result = waitpid(-1, &status, 0)) > 0 || (result == -1 && errno == EINTR))
+    while ((result = waitpid(-1, &status, 0)) > 0 ||
+           (result == -1 && errno == EINTR && wait_retry_after_eintr()))
     {
         if (result > 0)
         {
@@ -4802,7 +4827,21 @@ static int wait_for_all(miga_frame_t *frame)
     return 0;
 }
 
+static int builtin_wait_impl(miga_frame_t *frame, const strlist_t *args);
+
 int builtin_wait(miga_frame_t *frame, const strlist_t *args)
+{
+    g_wait_signal = 0;
+    trap_store_set_interruptible(true);
+    int status = builtin_wait_impl(frame, args);
+    trap_store_set_interruptible(false);
+    if (g_wait_signal)
+        status = 128 + g_wait_signal;
+    g_wait_signal = 0;
+    return status;
+}
+
+static int builtin_wait_impl(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
@@ -4865,6 +4904,8 @@ int builtin_wait(miga_frame_t *frame, const strlist_t *args)
             }
             int result = wait_for_job(frame, job_id, target);
             exit_status = result;
+            if (g_wait_signal)
+                break; /* interrupted by a trapped signal */
         }
         else
         {
@@ -4879,6 +4920,8 @@ int builtin_wait(miga_frame_t *frame, const strlist_t *args)
             }
             int result = wait_for_pid(frame, (intptr_t)pid, target);
             exit_status = result;
+            if (g_wait_signal)
+                break; /* interrupted by a trapped signal */
         }
     }
 

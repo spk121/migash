@@ -102,4 +102,15 @@ assert_eq "end" "$result" "a finished job is forgotten once jobs has reported it
 SH="${TEST_SHELL:-sh}"
 assert_eq "unset" "$($SH -c 'echo ${!-unset}')" '$! is unset before any background job'
 
+
+# A non-interactive shell does not report finished jobs when it exits
+result=$($SH -c 'sleep 0.1 & sleep 0.3; exit 0' 2>&1)
+assert_eq "" "$result" "exit does not print job notifications in a script"
+
+
+# jobs shows the command as written, expansions included
+result=$($SH -c 'x=1; sleep 0.3 $x & jobs' 2>&1)
+case $result in *'sleep 0.3 ${x}'*|*'sleep 0.3 $x'*) r=yes ;; *) r=no ;; esac
+assert_eq "yes" "$r" "jobs keeps parameter expansions in the command text"
+
 finish_tests

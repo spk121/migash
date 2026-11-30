@@ -364,4 +364,36 @@ assert_eq "/" "$result" "a bogus PWD from the environment is replaced"
 result=$(cd / && env -u PWD $SH -c 'echo "$PWD"' 2>/dev/null || echo /)
 assert_eq "/" "$result" "PWD is set when the environment has none"
 
+
+# -----------------------------
+# A shell reading commands from stdin does not read ahead of them
+# -----------------------------
+result=$(printf 'read line\necho "got [$line]"\necho after\n' | $SH)
+assert_eq "after" "$result" "read gets the script line after it, from a pipe"
+si_file="$TMPDIR/migash_stdin_$$"
+printf 'read line\necho "got [$line]"\necho after\n' > "$si_file"
+result=$($SH < "$si_file")
+rm -f "$si_file"
+assert_eq "after" "$result" "read gets the script line after it, from a file"
+result=$(printf 'cat\nfor cat\n' | $SH)
+assert_eq "for cat" "$result" "an external command reads the rest of the script input"
+
+
+# -----------------------------
+# Large values
+# -----------------------------
+big=$(yes 0123456789abcdef | head -n 20000)
+assert_eq "339999" "${#big}" "a command substitution larger than 128 KiB fits in a variable"
+
+
+# -----------------------------
+# Running out of memory ends the shell with an error
+# -----------------------------
+if (ulimit -v 200000) 2>/dev/null; then
+    result=$( (ulimit -v 200000; $SH -c 'x=$(yes 0123456789 | head -c 300000000); echo after') 2>/dev/null)
+    st=$?
+    assert_eq "" "$result" "nothing runs after an allocation failure"
+    assert_eq "nonzero" "$([ $st -ne 0 ] && echo nonzero)" "an allocation failure gives a failure status"
+fi
+
 finish_tests

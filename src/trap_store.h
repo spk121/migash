@@ -159,6 +159,15 @@ void trap_store_set_pending_flags(volatile sig_atomic_t *flags, int count);
 bool trap_store_any_pending(void);
 void trap_store_clear_any_pending(void);
 
+/* The lowest-numbered trapped signal that has arrived and whose action has
+ * not run yet, or 0. */
+int trap_store_first_pending(void);
+
+/* Trap handlers restart interrupted system calls, except while the wait
+ * utility blocks: a trapped signal must interrupt wait (XCU wait). Switch the
+ * installed trap handlers to interrupt (true) or restart (false) calls. */
+void trap_store_set_interruptible(bool interruptible);
+
 /* Record the signals that were ignored when the shell started (POSIX: a
  * non-interactive shell cannot trap or reset them). POSIX only. */
 void trap_store_record_ignored_on_entry(trap_store_t *store);

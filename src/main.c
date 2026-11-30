@@ -36,6 +36,7 @@ typedef enum
     // non-interactive redirection errors, and non-interactive
     // variable assignment errors.
     SH_EXIT_GENERAL_ERROR = 1,
+    SH_EXIT_OUT_OF_MEMORY = 2,
     SH_EXIT_COMMAND_FILE_ENOEXEC = 126,
     SH_EXIT_COMMAND_FILE_NOT_FOUND = 127,
     SH_EXIT_COMMAND_FILE_READ_ERROR = 128
@@ -463,6 +464,14 @@ int main(int argc, char **argv)
     }
 
     shell_mode_t mode = compute_shell_mode(flag_c, flag_s, flag_i, command_file);
+#ifdef MIGA_POSIX_API
+    /* XCU sh: a shell reading its commands from standard input must not read
+     * ahead of the command it is running, so that a command that reads
+     * standard input (read, cat, ...) gets the lines that follow it. Read the
+     * commands unbuffered; no input has been read yet. */
+    if (mode == SHELL_MODE_STDIN)
+        setvbuf(stdin, NULL, _IONBF, 0);
+#endif
     if (mode == SHELL_MODE_INVALID_UID_GID)
     {
         fprintf(stderr, "%s: cannot run interactive shell with differing real and effective UID/GID\n", argv[0]);
@@ -511,9 +520,19 @@ int main(int argc, char **argv)
         return SH_EXIT_SUCCESS;
     }
 
-    // On memory allocation failures, the shell
-    // will longjmp out to here.
-    miga_setjmp();
+    /* On a memory allocation failure the allocator longjmps back here. All
+     * arena memory, including the configuration built above, is gone by
+     * then, and running the script again from the start would repeat its
+     * side effects: report the failure and exit. */
+    if (!miga_arena_get_global()->initialized)
+        miga_arena_init();
+    miga_arena_get_global()->setjmp_set = true;
+    if (setjmp(miga_arena_get_global()->rollback_point) != 0)
+    {
+        fflush(stdout);
+        fprintf(stderr, "%s: out of memory\n", argv[0]);
+        _Exit(SH_EXIT_OUT_OF_MEMORY);
+    }
     shell_t *sh = shell_create(&cfg);
     miga_set_out_of_memory_cleanup_cb(shell_cleanup, (void *)sh);
     sh_status_t status;

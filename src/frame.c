@@ -968,7 +968,13 @@ void frame_replace_positional_params(miga_frame_t *frame, const strlist_t *new_p
         }
     }
 
-    positional_params_replace(frame->positional_params, params, count);
+    if (!positional_params_replace(frame->positional_params, params, count))
+    {
+        log_error("too many positional parameters (%d)", count);
+        for (int i = 0; i < count; i++)
+            string_destroy(&params[i]);
+        xfree(params);
+    }
 }
 
 void frame_set_arg0(miga_frame_t *frame, const string_t *new_arg0)

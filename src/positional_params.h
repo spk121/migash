@@ -17,7 +17,9 @@
 #include <limits.h>
 
 // Maximum number of positional parameters allowed
-#define POSITIONAL_PARAMS_MAX 4096
+/* POSIX sets no limit on the number of positional parameters (set -- $(cat
+ * list) is common); this only keeps counts well inside an int */
+#define POSITIONAL_PARAMS_MAX (INT_MAX / 16)
 #if POSITIONAL_PARAMS_MAX <= 0 || POSITIONAL_PARAMS_MAX >= INT_MAX
 #error "POSITIONAL_PARAMS_MAX must be a positive integer less than INT_MAX"
 #endif
