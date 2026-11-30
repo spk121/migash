@@ -113,4 +113,15 @@ result=$($SH -c 'x=1; sleep 0.3 $x & jobs' 2>&1)
 case $result in *'sleep 0.3 ${x}'*|*'sleep 0.3 $x'*) r=yes ;; *) r=no ;; esac
 assert_eq "yes" "$r" "jobs keeps parameter expansions in the command text"
 
+
+# jobs output: "[%d] %c %s %s", with + for the current job and - for the previous
+result=$($SH -c 'sleep 1 & sleep 1 & jobs; kill %1 %2' 2>/dev/null)
+assert_eq "[2] + Running sleep 1
+[1] - Running sleep 1" "$result" "jobs marks the current and previous jobs"
+result=$($SH -c 'sleep 1 & jobs -p; kill %1' 2>/dev/null)
+case $result in *[!0-9]*|'') r=no ;; *) r=yes ;; esac
+assert_eq "yes" "$r" "jobs -p writes only the process group ID"
+result=$($SH -c '(exit 3) & sleep 0.3; jobs' 2>/dev/null)
+assert_eq "[1] + Done(3) ( exit 3 )" "$result" "a job that failed is listed as Done(code)"
+
 finish_tests

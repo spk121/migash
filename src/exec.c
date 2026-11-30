@@ -3623,6 +3623,37 @@ int exec_parse_job_id(const miga_exec_t* executor, const string_t* spec)
     return exec_parse_job_id_cstr(executor, string_cstr(spec));
 }
 
+/* Write one job in the format of the jobs utility (XCU jobs):
+ *   "[%d] %c %s %s\n"     job number, current, state, command
+ * -l inserts the process group ID before the state; -p writes only the
+ * process group ID. <current> is '+' for the current job, '-' for the
+ * previous one and a space otherwise; a job that exited with a nonzero
+ * status is "Done(code)". */
+static void print_job_line(const job_store_t *store, const job_t *job, exec_jobs_format_t format,
+                           FILE *output)
+{
+    if (format == EXEC_JOBS_FORMAT_PID_ONLY)
+    {
+        fprintf(output, "%ld\n", (long)job->pgid);
+        return;
+    }
+    char current = job == store->current_job ? '+' : job == store->previous_job ? '-' : ' ';
+    const process_t *last = job->processes;
+    while (last && last->next)
+        last = last->next;
+    char state[32];
+    if (job->state == JOB_DONE && last && last->exit_status != 0)
+        snprintf(state, sizeof state, "Done(%d)", last->exit_status);
+    else
+        snprintf(state, sizeof state, "%s", job_state_to_string(job->state));
+    const char *command = job->command_line ? string_cstr(job->command_line) : "";
+    if (format == EXEC_JOBS_FORMAT_LONG)
+        fprintf(output, "[%d] %c %ld %s %s\n", job->job_id, current, (long)job->pgid, state,
+                command);
+    else
+        fprintf(output, "[%d] %c %s %s\n", job->job_id, current, state, command);
+}
+
 /**
  * Print a single job.
  *
@@ -3632,34 +3663,13 @@ bool exec_print_job_by_id(const miga_exec_t *executor, int job_id, exec_jobs_for
                           FILE *output)
 {
     Expects_not_null(executor);
-    //         const char *state_str = job_state_to_string(job->state);
-    // fprintf(output, "[%d] %s\t%s\n", job->job_id, state_str,
-    //        job->command_line ? string_cstr(job->command_line) : "(no command)");
     job_t *job = job_store_find(executor->jobs, job_id);
     if (!job)
     {
         exec_set_error_printf((miga_exec_t *)executor, "No such job: %d", job_id);
         return false;
     }
-    fprintf(output, "[%d] ", job->job_id);
-    switch (format)
-    {
-    case EXEC_JOBS_FORMAT_DEFAULT:
-        fprintf(output, "%s\t%s\n", job_state_to_string(job->state),
-                job->command_line ? string_cstr(job->command_line) : "(no command)");
-        break;
-    case EXEC_JOBS_FORMAT_LONG:
-        fprintf(output, "%s\tPGID: %d\t%s\n", job_state_to_string(job->state), job->pgid,
-                job->command_line ? string_cstr(job->command_line) : "(no command)");
-        break;
-    case EXEC_JOBS_FORMAT_PID_ONLY:
-        fprintf(output, "PGID: %d\n", job->pgid);
-        break;
-    default:
-        fprintf(output, "%s\t%s\n", job_state_to_string(job->state),
-                job->command_line ? string_cstr(job->command_line) : "(no command)");
-        break;
-    }
+    print_job_line(executor->jobs, job, format, output);
     return true;
 }
 
@@ -3673,27 +3683,7 @@ void exec_print_all_jobs(const miga_exec_t *executor, exec_jobs_format_t format,
 
     job_store_t *store = executor->jobs;
     for (const job_t *job = store->jobs; job; job = job->next)
-    {
-        const char *state_str = job_state_to_string(job->state);
-        switch (format)
-        {
-        case EXEC_JOBS_FORMAT_DEFAULT:
-            fprintf(output, "[%d] %s\t%s\n", job->job_id, state_str,
-                    job->command_line ? string_cstr(job->command_line) : "(no command)");
-            break;
-        case EXEC_JOBS_FORMAT_LONG:
-            fprintf(output, "[%d] %s\tPGID: %d\t%s\n", job->job_id, state_str, job->pgid,
-                    job->command_line ? string_cstr(job->command_line) : "(no command)");
-            break;
-        case EXEC_JOBS_FORMAT_PID_ONLY:
-            fprintf(output, "[%d] PGID: %d\n", job->job_id, job->pgid);
-            break;
-
-        default:
-            fprintf(output, "[%d] %s\t%s\n", job->job_id, state_str,
-                    job->command_line ? string_cstr(job->command_line) : "(no command)");
-        }
-    }
+        print_job_line(store, job, format, output);
 }
 
 /**
