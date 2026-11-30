@@ -1014,32 +1014,32 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
 static void trap_print_callback(int signal_number, const string_t *action, bool is_ignored,
                                 void *context)
 {
-    (void)context;
+    FILE *out = context; /* the stream to print on */
 
     const char *sig_name = frame_trap_number_to_name(signal_number);
 
     if (is_ignored)
     {
-        printf("trap -- '' %s\n", sig_name);
+        fprintf(out, "trap -- '' %s\n", sig_name);
     }
     else if (action && !string_empty(action))
     {
         /* Escape single quotes in the action string */
         const char *action_str = string_cstr(action);
-        printf("trap -- '");
+        fprintf(out, "trap -- '");
         for (const char *p = action_str; *p; p++)
         {
             if (*p == '\'')
             {
                 /* End single quote, add escaped quote, start new single quote */
-                printf("'\\''");
+                fprintf(out, "'\\''");
             }
             else
             {
-                putchar(*p);
+                fputc(*p, out);
             }
         }
-        printf("' %s\n", sig_name);
+        fprintf(out, "' %s\n", sig_name);
     }
 }
 
@@ -1071,6 +1071,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     int argc = strlist_size(args);
@@ -1129,72 +1130,72 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
     if (list_signals)
     {
         /* Print common signal names */
-        printf("EXIT\n");
+        fprintf(out, "EXIT\n");
 #ifdef SIGHUP
-        printf("HUP\n");
+        fprintf(out, "HUP\n");
 #endif
 #ifdef SIGINT
-        printf("INT\n");
+        fprintf(out, "INT\n");
 #endif
 #ifdef SIGQUIT
-        printf("QUIT\n");
+        fprintf(out, "QUIT\n");
 #endif
 #ifdef SIGILL
-        printf("ILL\n");
+        fprintf(out, "ILL\n");
 #endif
 #ifdef SIGTRAP
-        printf("TRAP\n");
+        fprintf(out, "TRAP\n");
 #endif
 #ifdef SIGABRT
-        printf("ABRT\n");
+        fprintf(out, "ABRT\n");
 #endif
 #ifdef SIGFPE
-        printf("FPE\n");
+        fprintf(out, "FPE\n");
 #endif
 #ifdef SIGKILL
-        printf("KILL\n");
+        fprintf(out, "KILL\n");
 #endif
 #ifdef SIGBUS
-        printf("BUS\n");
+        fprintf(out, "BUS\n");
 #endif
 #ifdef SIGSEGV
-        printf("SEGV\n");
+        fprintf(out, "SEGV\n");
 #endif
 #ifdef SIGSYS
-        printf("SYS\n");
+        fprintf(out, "SYS\n");
 #endif
 #ifdef SIGPIPE
-        printf("PIPE\n");
+        fprintf(out, "PIPE\n");
 #endif
 #ifdef SIGALRM
-        printf("ALRM\n");
+        fprintf(out, "ALRM\n");
 #endif
 #ifdef SIGTERM
-        printf("TERM\n");
+        fprintf(out, "TERM\n");
 #endif
 #ifdef SIGUSR1
-        printf("USR1\n");
+        fprintf(out, "USR1\n");
 #endif
 #ifdef SIGUSR2
-        printf("USR2\n");
+        fprintf(out, "USR2\n");
 #endif
 #ifdef SIGCHLD
-        printf("CHLD\n");
+        fprintf(out, "CHLD\n");
 #endif
 #ifdef SIGCONT
-        printf("CONT\n");
+        fprintf(out, "CONT\n");
 #endif
 #ifdef SIGSTOP
-        printf("STOP\n");
+        fprintf(out, "STOP\n");
 #endif
 #ifdef SIGTSTP
-        printf("TSTP\n");
+        fprintf(out, "TSTP\n");
 #endif
 #ifdef SIGTTIN
-        printf("TTIN\n");
+        fprintf(out, "TTIN\n");
 #endif
 #ifdef SIGTTOU
-        printf("TTOU\n");
+        fprintf(out, "TTOU\n");
 #endif
         return 0;
     }
@@ -1202,7 +1203,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
     /* No arguments: print all traps */
     if (first_operand >= argc)
     {
-        frame_for_each_set_trap(frame, trap_print_callback, NULL);
+        frame_for_each_set_trap(frame, trap_print_callback, out);
         return 0;
     }
 
@@ -1229,16 +1230,16 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *exit_action = frame_get_exit_trap(frame);
                 if (exit_action)
                 {
-                    printf("trap -- '");
+                    fprintf(out, "trap -- '");
                     const char *action = string_cstr(exit_action);
                     for (const char *p = action; *p; p++)
                     {
                         if (*p == '\'')
-                            printf("'\\''");
+                            fprintf(out, "'\\''");
                         else
-                            putchar(*p);
+                            fputc(*p, out);
                     }
-                    printf("' EXIT\n");
+                    fprintf(out, "' EXIT\n");
                 }
             }
             else
@@ -1247,7 +1248,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *trap_action = frame_get_trap(frame, signo, &is_ignored);
                 if (trap_action || is_ignored)
                 {
-                    trap_print_callback(signo, trap_action, is_ignored, NULL);
+                    trap_print_callback(signo, trap_action, is_ignored, out);
                 }
             }
         }
@@ -1288,16 +1289,16 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *exit_action = frame_get_exit_trap(frame);
                 if (exit_action)
                 {
-                    printf("trap -- '");
+                    fprintf(out, "trap -- '");
                     const char *act = string_cstr(exit_action);
                     for (const char *p = act; *p; p++)
                     {
                         if (*p == '\'')
-                            printf("'\\''");
+                            fprintf(out, "'\\''");
                         else
-                            putchar(*p);
+                            fputc(*p, out);
                     }
-                    printf("' EXIT\n");
+                    fprintf(out, "' EXIT\n");
                 }
             }
             else
@@ -1306,7 +1307,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 const string_t *trap_action = frame_get_trap(frame, test_signo, &is_ignored);
                 if (trap_action || is_ignored)
                 {
-                    trap_print_callback(test_signo, trap_action, is_ignored, NULL);
+                    trap_print_callback(test_signo, trap_action, is_ignored, out);
                 }
             }
             return 0;
@@ -1576,6 +1577,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     int argc = strlist_size(args);
     bool raw = false;
@@ -1614,7 +1616,7 @@ int builtin_read(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    fflush(stdout); /* a prompt written just before read must appear first */
+    fflush(out); /* a prompt written just before read must appear first */
 
 #ifdef MIGA_POSIX_API
     int fd = STDIN_FILENO;
@@ -2352,6 +2354,7 @@ static void times_format_time(double seconds, char *buf, size_t buf_size)
 
 int builtin_times(miga_frame_t *frame, const strlist_t *args)
 {
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
     (void)frame;
     (void)args;
 
@@ -2384,12 +2387,12 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
     /* Print shell times */
     times_format_time(shell_user, user_buf, sizeof(user_buf));
     times_format_time(shell_sys, sys_buf, sizeof(sys_buf));
-    printf("%s %s\n", user_buf, sys_buf);
+    fprintf(out, "%s %s\n", user_buf, sys_buf);
 
     /* Print children times */
     times_format_time(child_user, user_buf, sizeof(user_buf));
     times_format_time(child_sys, sys_buf, sizeof(sys_buf));
-    printf("%s %s\n", user_buf, sys_buf);
+    fprintf(out, "%s %s\n", user_buf, sys_buf);
 
     return 0;
 }
@@ -2398,8 +2401,8 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
 int builtin_times(miga_frame_t *frame, const strlist_t *args)
 {
-    (void)frame;
     (void)args;
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     char time_buf[32];
 
@@ -2422,10 +2425,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (all attributed to user time, no system time available) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000000s\n", time_buf);
+    fprintf(out, "%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available via standard UCRT) */
-    printf("0m0.000000s 0m0.000000s\n");
+    fprintf(out, "0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
@@ -2435,8 +2438,8 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
 int builtin_times(miga_frame_t *frame, const strlist_t *args)
 {
-    (void)frame;
     (void)args;
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     char time_buf[32];
 
@@ -2455,10 +2458,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (best effort with available data) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000000s\n", time_buf);
+    fprintf(out, "%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available in ISO C) */
-    printf("0m0.000000s 0m0.000000s\n");
+    fprintf(out, "0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
@@ -2880,30 +2883,31 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
  */
 static void alias_print_callback(const string_t *name, const string_t *value, void *context)
 {
-    (void)context;
+    FILE *out = context; /* the stream to print on */
 
     /* Escape single quotes in the value string */
     const char *val_str = string_cstr(value);
-    printf("%s='", string_cstr(name));
+    fprintf(out, "%s='", string_cstr(name));
     for (const char *p = val_str; *p; p++)
     {
         if (*p == '\'')
         {
             /* End single quote, add escaped quote, start new single quote */
-            printf("'\\''");
+            fprintf(out, "'\\''");
         }
         else
         {
-            putchar(*p);
+            fputc(*p, out);
         }
     }
-    printf("'\n");
+    fprintf(out, "'\n");
 }
 
 int builtin_alias(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     int argc = strlist_size(args);
@@ -2948,7 +2952,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
     /* No arguments or -p: print all aliases */
     if (first_operand >= argc || print_all)
     {
-        frame_for_each_alias(frame, alias_print_callback, NULL);
+        frame_for_each_alias(frame, alias_print_callback, out);
 
         /* If -p was given without other args, we're done */
         if (first_operand >= argc)
@@ -3011,7 +3015,7 @@ int builtin_alias(miga_frame_t *frame, const strlist_t *args)
             const string_t *value = frame_get_alias(frame, arg);
             if (value)
             {
-                alias_print_callback(arg, value, NULL);
+                alias_print_callback(arg, value, out);
             }
             else
             {
@@ -3365,6 +3369,7 @@ static int cd_do_chdir(miga_frame_t *frame,
                        const string_t *chdir_target, // what we actually chdir()
                        bool print_dir, bool flag_P, bool flag_e)
 {
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
     char *old_cwd = GETCWD(NULL, 0);
     if (!old_cwd)
     {
@@ -3423,7 +3428,7 @@ static int cd_do_chdir(miga_frame_t *frame,
     }
 
     if (print_dir)
-        printf("%s\n", new_cwd);
+        fprintf(out, "%s\n", new_cwd);
 
     /* OLDPWD is the value PWD had (the logical directory), falling back to
      * the physical one when PWD is unset or empty */
@@ -4073,7 +4078,7 @@ static const char *kill_signal_number_to_name(int signum)
 /**
  * Print list of signal names.
  */
-static void kill_list_signals(void)
+static void kill_list_signals(FILE *out)
 {
     int col = 0;
     for (const kill_signal_map_t *p = kill_signal_table; p->name != NULL; p++)
@@ -4081,36 +4086,36 @@ static void kill_list_signals(void)
         /* Only print short names (without SIG prefix) */
         if (strncmp(p->name, "SIG", 3) != 0)
         {
-            printf("%2d) %-10s", p->number, p->name);
+            fprintf(out, "%2d) %-10s", p->number, p->name);
             col++;
             if (col >= 5)
             {
-                printf("\n");
+                fprintf(out, "\n");
                 col = 0;
             }
         }
     }
     if (col > 0)
     {
-        printf("\n");
+        fprintf(out, "\n");
     }
 }
 
 /**
  * Convert exit status to signal name (for -l option with argument).
  */
-static void kill_list_signal_for_status(int status)
+static void kill_list_signal_for_status(FILE *out, int status)
 {
     /* If status > 128, it's 128 + signal_number */
     int signum = (status > 128) ? (status - 128) : status;
     const char *name = kill_signal_number_to_name(signum);
     if (name)
     {
-        printf("%s\n", name);
+        fprintf(out, "%s\n", name);
     }
     else
     {
-        printf("%d\n", signum);
+        fprintf(out, "%d\n", signum);
     }
 }
 
@@ -4319,6 +4324,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     int argc = strlist_size(args);
@@ -4417,7 +4423,7 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
                     int sig = kill_signal_name_to_number(string_cstr(arg_str));
                     if (sig >= 0)
                     {
-                        printf("%d\n", sig);
+                        fprintf(out, "%d\n", sig);
                     }
                     else
                     {
@@ -4428,14 +4434,14 @@ int builtin_kill(miga_frame_t *frame, const strlist_t *args)
                 }
                 else
                 {
-                    kill_list_signal_for_status((int)val);
+                    kill_list_signal_for_status(out, (int)val);
                 }
             }
         }
         else
         {
             /* -l without argument: list all signals */
-            kill_list_signals();
+            kill_list_signals(out);
         }
         return exit_status;
     }
@@ -5008,6 +5014,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
 
     if (!frame->executor || !frame->executor->jobs || frame->executor->job_control_disabled)
@@ -5065,7 +5072,7 @@ int builtin_fg(miga_frame_t *frame, const strlist_t *args)
     /* Print the job's command line */
     if (job->command_line)
     {
-        printf("%s\n", string_cstr(job->command_line));
+        fprintf(out, "%s\n", string_cstr(job->command_line));
     }
 
 #ifdef MIGA_POSIX_API
@@ -5199,6 +5206,8 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
+    (void)out; /* unused without job control */
 
 
     if (!frame->executor || !frame->executor->jobs || frame->executor->job_control_disabled)
@@ -5243,7 +5252,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
         job_store_set_state(frame->executor->jobs, current->job_id, JOB_RUNNING);
 
         /* Print the job info */
-        printf("[%d]+ %s &\n", current->job_id,
+        fprintf(out, "[%d]+ %s &\n", current->job_id,
                current->command_line ? string_cstr(current->command_line) : "");
 #elifdef MIGA_UCRT_API
         fprintf(stderr, "bg: resuming stopped jobs not supported on this platform\n");
@@ -5295,7 +5304,7 @@ int builtin_bg(miga_frame_t *frame, const strlist_t *args)
             job_store_set_state(frame->executor->jobs, job_id, JOB_RUNNING);
 
             /* Print the job info */
-            printf("[%d]%c %s &\n", job_id,
+            fprintf(out, "[%d]%c %s &\n", job_id,
                    (job == job_store_get_current(frame->executor->jobs)) ? '+' : '-',
                    job->command_line ? string_cstr(job->command_line) : "");
 #elifdef MIGA_UCRT_API
@@ -5468,7 +5477,7 @@ static int ls_compare_entries(const void *a, const void *b)
 /**
  * List a single directory's contents
  */
-static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, int flag_l,
+static int ls_list_directory(FILE *out, const string_t *dir_path, int flag_a, int flag_A, int flag_l,
                              int flag_1, int flag_F, int flag_h)
 {
     struct _finddata_t find_data; // _finddata64i32_t
@@ -5596,21 +5605,21 @@ static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, i
                 snprintf(size_buf, sizeof(size_buf), "%7llu", (unsigned long long)entry->size);
             }
 
-            printf("%s %s %s", size_buf, date_buf, entry->name);
+            fprintf(out, "%s %s %s", size_buf, date_buf, entry->name);
             if (indicator)
             {
-                putchar(indicator);
+                fputc(indicator, out);
             }
-            putchar('\n');
+            fputc('\n', out);
         }
         else if (flag_1)
         {
-            printf("%s", entry->name);
+            fprintf(out, "%s", entry->name);
             if (indicator)
             {
-                putchar(indicator);
+                fputc(indicator, out);
             }
-            putchar('\n');
+            fputc('\n', out);
         }
         else
         {
@@ -5618,22 +5627,22 @@ static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, i
             int printed;
             if (indicator)
             {
-                printed = printf("%s%c", entry->name, indicator);
+                printed = fprintf(out, "%s%c", entry->name, indicator);
             }
             else
             {
-                printed = printf("%s", entry->name);
+                printed = fprintf(out, "%s", entry->name);
             }
             /* Pad to column width */
             for (int p = printed; p < col_width; p++)
             {
-                putchar(' ');
+                fputc(' ', out);
             }
 
             col++;
             if (col >= cols_per_row)
             {
-                putchar('\n');
+                fputc('\n', out);
                 col = 0;
             }
         }
@@ -5642,7 +5651,7 @@ static int ls_list_directory(const string_t *dir_path, int flag_a, int flag_A, i
     /* Final newline for columnar output if needed */
     if (!flag_1 && !flag_l && col > 0)
     {
-        putchar('\n');
+        fputc('\n', out);
     }
 
     /* Cleanup */
@@ -5659,6 +5668,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     (void)frame; /* Unused, but kept for consistent builtin signature */
 
@@ -5714,7 +5724,7 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Default to one-per-line if not a terminal or if -l is set */
-    int is_tty = _isatty(_fileno(stdout));
+    int is_tty = _isatty(_fileno(out));
     if (!is_tty || flag_l)
     {
         flag_1 = 1;
@@ -5750,12 +5760,12 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
         {
             if (i > 0)
             {
-                printf("\n");
+                fprintf(out, "\n");
             }
-            printf("%s:\n", string_cstr(dir_path));
+            fprintf(out, "%s:\n", string_cstr(dir_path));
         }
 
-        int result = ls_list_directory(dir_path, flag_a, flag_A, flag_l, flag_1, flag_F, flag_h);
+        int result = ls_list_directory(out, dir_path, flag_a, flag_A, flag_l, flag_1, flag_F, flag_h);
         if (result != 0)
         {
             err_count++;
