@@ -17,7 +17,8 @@ history is in git). Everything below was checked against the 0.0.1 sources.
   scripts and the interactive tests run only in the POSIX configuration.
 - **ISO C limits, by design:** no pipelines, no `cd`, no captured command
   substitution; external commands run through `system()`, so they never see
-  shell redirections or functions, and `<&-` cannot close a descriptor.
+  shell redirections, functions or exported variables, and `<&-` cannot
+  close a descriptor.
 
 ## Library and API
 
