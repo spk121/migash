@@ -6753,15 +6753,30 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 
     int argc = strlist_size(args);
 
+    /* basename has no options; "--" ends them (XCU 12.2 guideline 10) */
+    int first = 1;
+    if (argc > 1)
+    {
+        const char *a1 = string_cstr(strlist_at(args, 1));
+        if (strcmp(a1, "--") == 0)
+            first = 2;
+        else if (a1[0] == '-' && a1[1] != '\0')
+        {
+            frame_set_error_printf(frame, "basename: %s: invalid option", a1);
+            return 2;
+        }
+    }
+
     /* Usage check */
-    if (argc < 2 || argc > 3)
+    int nops = argc - first;
+    if (nops < 1 || nops > 2)
     {
         frame_set_error_printf(frame, "basename: usage: basename string [suffix]");
         return 2;
     }
 
-    const string_t *path_arg = strlist_at(args, 1);
-    const string_t *suffix = (argc == 3) ? strlist_at(args, 2) : NULL;
+    const string_t *path_arg = strlist_at(args, first);
+    const string_t *suffix = (nops == 2) ? strlist_at(args, first + 1) : NULL;
 
     /* Handle empty string */
     if (!path_arg || string_empty(path_arg))
@@ -6880,15 +6895,28 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
 
     int argc = strlist_size(args);
 
-    /* Usage check */
-    if (argc != 2)
+    /* dirname has no options; "--" ends them (XCU 12.2 guideline 10) */
+    int first = 1;
+    if (argc > 1)
     {
-        // frame_set_error_printf(frame, "dirname: usage: dirname string");
+        const char *a1 = string_cstr(strlist_at(args, 1));
+        if (strcmp(a1, "--") == 0)
+            first = 2;
+        else if (a1[0] == '-' && a1[1] != '\0')
+        {
+            fprintf(stderr, "dirname: %s: invalid option\n", a1);
+            return 2;
+        }
+    }
+
+    /* Usage check */
+    if (argc - first != 1)
+    {
         fprintf(stderr, "dirname: usage: dirname string\n");
         return 2;
     }
 
-    const string_t *path_arg = strlist_at(args, 1);
+    const string_t *path_arg = strlist_at(args, first);
 
     log_debug("dirname: path_arg %s", string_cstr(path_arg));
 

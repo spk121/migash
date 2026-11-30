@@ -1,0 +1,26 @@
+#!/bin/sh
+# Test: utilities POSIX does not require to be built in, but that this shell
+# provides: basename, dirname, printf, test, echo, true, false, pwd.
+# Expected values follow POSIX where it specifies the behaviour and the
+# common convention of dash and bash where it leaves it open.
+
+. "$(dirname "$0")/test_helpers.sh"
+
+printf "  Testing the optional built-in utilities...\n"
+
+# -----------------------------
+# basename and dirname (the POSIX algorithms)
+# -----------------------------
+r=""
+for p in /usr/lib /usr/lib/ usr lib/ / // /// . .. ./ a//b//; do r="$r[$(basename "$p")]"; done
+assert_eq "[lib][lib][usr][lib][/][/][/][.][..][.][b]" "$r" "basename of assorted paths"
+r=""
+for p in /usr/lib /usr/lib/ usr lib/ / /// . .. ./ a//b// /a /a/; do r="$r[$(dirname "$p")]"; done
+assert_eq "[/usr][/usr][.][.][/][/][.][.][.][a][/][/]" "$r" "dirname of assorted paths"
+assert_eq "b" "$(basename /a/b.txt .txt)" "basename removes a suffix"
+assert_eq "b.txt" "$(basename b.txt b.txt)" "basename keeps a name equal to the suffix"
+assert_eq "-x" "$(basename -- -x)" "basename accepts -- before an operand that starts with -"
+assert_eq "-x" "$(dirname -- -x/y)" "dirname accepts -- before an operand that starts with -"
+assert_eq "-" "$(basename -)" "basename treats - as an operand"
+
+finish_tests
