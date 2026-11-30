@@ -283,4 +283,12 @@ assert_eq "" "$result" "set with an unknown short option ends the shell"
 result=$($SH -c 'command set -Z 2>/dev/null; echo continued')
 assert_eq "continued" "$result" "through command, the error does not end the shell"
 
+
+# set lists variables in a form that can be read back, newlines included
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'sv_nl="multi
+line"; out=$(set | awk "/^sv_nl=/{p=1} p{print} p&&/line/{exit}"); unset sv_nl; eval "$out"; printf "[%s]" "$sv_nl"')
+assert_eq "[multi
+line]" "$result" "set output of a value with a newline reads back unchanged"
+
 finish_tests

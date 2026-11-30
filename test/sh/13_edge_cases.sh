@@ -396,4 +396,36 @@ if (ulimit -v 200000) 2>/dev/null; then
     assert_eq "nonzero" "$([ $st -ne 0 ] && echo nonzero)" "an allocation failure gives a failure status"
 fi
 
+
+# -----------------------------
+# A readonly variable can be exported
+# -----------------------------
+result=$($SH -c 'readonly ro_ex=1; export ro_ex; sh -c "echo \$ro_ex"')
+assert_eq "1" "$result" "export of a readonly variable puts it in the environment"
+
+
+# -----------------------------
+# export and readonly of an unset variable set only the attribute
+# -----------------------------
+result=$($SH -c 'export ex_u; echo "[${ex_u-unset}]"; env | grep -c "^ex_u="; ex_u=1; env | grep "^ex_u="')
+assert_eq "[unset]
+0
+ex_u=1" "$result" "export of an unset variable keeps it unset until assigned"
+result=$($SH -c 'export ex_p; export -p | grep " ex_p"')
+assert_eq "export ex_p" "$result" "export -p lists an exported unset variable without a value"
+result=$($SH -c 'readonly ro_u; echo "[${ro_u-unset}]"; readonly -p | grep " ro_u"')
+assert_eq "[unset]
+readonly ro_u" "$result" "readonly of an unset variable keeps it unset"
+result=$($SH -c 'export ex_x; unset ex_x; ex_x=1; env | grep -c "^ex_x="')
+assert_eq "0" "$result" "unset removes the export attribute of an unset variable"
+
+
+# -----------------------------
+# An unterminated construct in eval is a syntax error
+# -----------------------------
+result=$($SH -c 'eval "if true; then"; echo continued' 2>/dev/null)
+assert_eq "" "$result" "eval of an unterminated if ends a non-interactive shell"
+result=$($SH -c 'command eval "if" 2>/dev/null; echo "st=$?"')
+assert_eq "st=2" "$result" "through command, eval of an unterminated if fails with 2"
+
 finish_tests

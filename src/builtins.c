@@ -795,8 +795,9 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
                 print_mode = true;
                 break;
             default:
-                fprintf(stderr, "readonly: -%c: invalid option\n", *p);
-                fprintf(stderr, "readonly: usage: readonly [-p] [name[=value] ...]\n");
+                frame_set_error_printf(frame,
+                                       "readonly: -%c: invalid option; usage: readonly [-p] [name[=value] ...]",
+                                       *p);
                 return 2;
             }
         }
@@ -839,7 +840,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         else if (eq_pos == 0)
         {
             /* =value - invalid */
-            fprintf(stderr, "readonly: '=': not a valid identifier\n");
+            frame_set_error_printf(frame, "readonly: '=': not a valid identifier");
             exit_status = 1;
             continue;
         }
@@ -884,7 +885,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
 
         if (!valid_name)
         {
-            fprintf(stderr, "readonly: '%s': not a valid identifier\n", name_cstr);
+            frame_set_error_printf(frame, "readonly: %s: not a valid identifier", name_cstr);
             string_destroy(&name);
             if (value)
                 string_destroy(&value);
@@ -895,7 +896,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         /* Check if variable is already readonly - can't change value if so */
         if (value && frame_variable_is_readonly(frame, name))
         {
-            fprintf(stderr, "readonly: %s: readonly variable\n", name_cstr);
+            frame_set_error_printf(frame, "readonly: %s: is read only", name_cstr);
             string_destroy(&name);
             string_destroy(&value);
             exit_status = 1;
@@ -908,7 +909,7 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
             miga_var_status_t set_result = frame_set_variable(frame, name, value);
             if (set_result != MIGA_VAR_STATUS_OK)
             {
-                fprintf(stderr, "readonly: failed to set variable '%s'\n", name_cstr);
+                frame_set_error_printf(frame, "readonly: %s: cannot assign variable", name_cstr);
                 string_destroy(&name);
                 string_destroy(&value);
                 exit_status = 1;
@@ -917,10 +918,9 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
         }
         else if (!frame_has_variable(frame, name))
         {
-            /* Variable doesn't exist and no value provided - create with empty value */
-            string_t *empty = string_create();
-            frame_set_variable(frame, name, empty);
-            string_destroy(&empty);
+            /* POSIX: readonly of a variable that is not set gives it the
+             * attribute only; it stays unset (and can never be set) */
+            variable_store_declare(frame->variables, name, false, false);
         }
 
         if (string_eq_cstr(name, "LINENO"))
@@ -936,7 +936,8 @@ int builtin_readonly(miga_frame_t *frame, const strlist_t *args)
             miga_var_status_t ro_result = frame_set_variable_readonly(frame, name, true);
             if (ro_result != MIGA_VAR_STATUS_OK)
             {
-                fprintf(stderr, "readonly: failed to mark '%s' as readonly\n", name_cstr);
+                frame_set_error_printf(frame, "readonly: %s: cannot make variable readonly",
+                                       name_cstr);
                 exit_status = 1;
             }
         }
@@ -1085,8 +1086,10 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
                 print_traps = true;
                 break;
             default:
-                fprintf(stderr, "trap: -%c: invalid option\n", *p);
-                fprintf(stderr, "trap: usage: trap [-lp] [[arg] signal_spec ...]\n");
+                /* reported through the frame: an error of a special built-in */
+                frame_set_error_printf(frame,
+                                       "trap: -%c: invalid option; usage: trap [action condition ...]",
+                                       *p);
                 return 2;
             }
         }
@@ -1288,7 +1291,7 @@ int builtin_trap(miga_frame_t *frame, const strlist_t *args)
     /* Process each signal specification */
     if (signal_start >= argc)
     {
-        fprintf(stderr, "trap: usage: trap [-lp] [[arg] signal_spec ...]\n");
+        frame_set_error_printf(frame, "trap: usage: trap [action condition ...]");
         if (action)
             string_destroy(&action);
         return 2;
@@ -2736,15 +2739,16 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
                 flag_v++;
             break;
         case '?':
-            fprintf(stderr, "unset: Unrecognized option: '-%c'\n", state.optopt);
             flag_err++;
             break;
         }
     }
     string_destroy(&opts);
+    /* Errors are reported through the frame, so that the shell treats them
+     * as errors of a special built-in (a non-interactive shell exits) */
     if (flag_err)
     {
-        fprintf(stderr, "usage:");
+        frame_set_error_printf(frame, "unset: usage: unset [-f|-v] name ...");
         return 2;
     }
     for (int i = state.optind; i < strlist_size(args); i++)
@@ -2757,23 +2761,21 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
             miga_func_status_t err = frame_unset_function(frame, strlist_at(args, i));
             if (err == MIGA_FUNC_STATUS_EMPTY_NAME || err == MIGA_FUNC_STATUS_INVALID_NAME)
             {
-                fprintf(stderr, "unset: invalid function name '%s'\n",
-                        string_cstr(strlist_at(args, i)));
+                frame_set_error_printf(frame, "unset: %s: invalid function name",
+                                       string_cstr(strlist_at(args, i)));
                 err_count++;
             }
         }
         else
         {
-            /* Unset variable using frame API */
-            if (!frame_has_variable(frame, strlist_at(args, i)))
+            /* Unset variable using frame API. A variable that is not set
+             * may still have the export or readonly attribute: unset removes
+             * the former and fails for the latter. Unsetting a name that does
+             * not exist at all is not an error. */
+            if (frame_variable_is_readonly(frame, strlist_at(args, i)))
             {
-                /* POSIX: unsetting a variable that is not set is not an error */
-                continue;
-            }
-            else if (frame_variable_is_readonly(frame, strlist_at(args, i)))
-            {
-                fprintf(stderr, "unset: variable '%s' is read-only\n",
-                        string_cstr(strlist_at(args, i)));
+                frame_set_error_printf(frame, "unset: %s: is read only",
+                                       string_cstr(strlist_at(args, i)));
                 err_count++;
             }
             else

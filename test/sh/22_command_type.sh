@@ -163,4 +163,32 @@ second" "$result" "a function that redefines itself finishes running"
 f() { (return 4; echo no); echo "after $?"; }
 assert_eq "after 4" "$(f)" "return inside ( ) in a function"
 
+
+# unset of a readonly variable is an error of a special built-in
+result=$($SH -c 'readonly ro_un=1; unset ro_un; echo continued' 2>/dev/null)
+assert_eq "" "$result" "unset of a readonly variable ends a non-interactive shell"
+result=$($SH -c 'readonly ro_un=1; command unset ro_un 2>/dev/null; echo continued')
+assert_eq "continued" "$result" "through command it does not"
+
+
+# Errors of readonly, a special built-in, end a non-interactive shell
+result=$($SH -c 'readonly 1bad=x; echo continued' 2>/dev/null)
+assert_eq "" "$result" "readonly with an invalid name ends the shell"
+result=$($SH -c 'readonly ro_re=1; readonly ro_re=2; echo continued' 2>/dev/null)
+assert_eq "" "$result" "readonly assigning a readonly variable ends the shell"
+
+
+# An empty PATH entry means the current directory
+pe_dir="$TMPDIR/migash_pathent_$$"
+mkdir -p "$pe_dir"
+printf 'echo ran-from-cwd\n' > "$pe_dir/pe_cmd"
+chmod +x "$pe_dir/pe_cmd"
+result=$(cd "$pe_dir" && $SH -c 'PATH=; pe_cmd' 2>&1)
+assert_eq "ran-from-cwd" "$result" "PATH= searches the current directory"
+result=$(cd "$pe_dir" && $SH -c 'PATH=/nonexistent::/nonexistent2; pe_cmd' 2>&1)
+assert_eq "ran-from-cwd" "$result" "an empty PATH entry in the middle is the current directory"
+(cd "$pe_dir" && $SH -c 'PATH=; no_such_cmd_q' >/dev/null 2>&1)
+assert_eq "127" "$?" "a command not found with an empty PATH gives 127"
+rm -rf "$pe_dir"
+
 finish_tests

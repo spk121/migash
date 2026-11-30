@@ -254,6 +254,14 @@ var_store_error_t variable_store_set_read_only_cstr(variable_store_t *store, con
  * @param exported New exported state.
  * @return Error code.
  */
+/**
+ * Give a variable the export and/or readonly attribute without assigning it.
+ * A variable that does not exist is created unset (no value): it is not in
+ * the environment and has_name reports it as not set until it is assigned.
+ */
+var_store_error_t variable_store_declare(variable_store_t *store, const string_t *name,
+                                         bool exported, bool read_only);
+
 var_store_error_t variable_store_set_exported(variable_store_t *store, const string_t *name,
                                               bool exported);
 
