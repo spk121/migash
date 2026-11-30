@@ -145,8 +145,12 @@ lex_status_t lexer_process_param_exp_braced(lexer_t *lx)
     {
         // Peek ahead: if the next char is } or another operator it's ${#}
         // which is an error, but if it's a name char or a digit it's ${#name}.
+        // A special parameter character counts only when } follows it:
+        // ${#?} is the length of $?, while ${#?word} is ${#?word} on $#.
         char c2 = lexer_peek_ahead(lx, 1);
-        if (is_name_start_char(c2) || isdigit(c2) || c2 == '@' || c2 == '*')
+        bool special_length = (is_special_param_char(c2) || c2 == '#') &&
+                              lexer_peek_ahead(lx, 2) == '}';
+        if (is_name_start_char(c2) || isdigit((unsigned char)c2) || special_length)
         {
             is_length = true;
             lexer_advance(lx); // consume #
@@ -170,15 +174,8 @@ lex_status_t lexer_process_param_exp_braced(lexer_t *lx)
             name_len++;
         }
     }
-    else if (is_special_param_char(c))
+    else if (is_special_param_char(c) || (is_length && c == '#'))
     {
-        // For length expansion, only @, *, and positional digits are valid.
-        // ${#?}, ${#-}, ${#$}, ${#!} are not POSIX.
-        if (is_length && c != '@' && c != '*')
-        {
-            lexer_set_error(lx, "bad substitution: ${#%c} is not a valid length expansion", c);
-            return LEX_ERROR;
-        }
         lexer_advance(lx);
         name_len = 1;
     }

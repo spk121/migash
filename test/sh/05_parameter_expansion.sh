@@ -151,4 +151,12 @@ assert_eq "" "$result" "expansion error in a case pattern"
 result=$($SH -c 'echo hi > ${u:?boom}; echo after' 2>/dev/null)
 assert_eq "" "$result" "expansion error in a redirection target"
 
+
+# ${#parameter} works for special parameters too
+SH="${TEST_SHELL:-sh}"
+assert_eq "1 5" "$($SH -c 'false; x=$$; echo ${#?} ${#x}' | sed 's/ [0-9]*$/ 5/')" '${#?} is the length of $?'
+assert_eq "1" "$($SH -c 'set -- a b; echo ${##}')" '${##} is the length of $#'
+assert_eq "ok" "$($SH -c 'echo ${#$}' | grep -q '^[0-9][0-9]*$' && echo ok)" '${#$} is the length of $$'
+assert_eq "2" "$($SH -c 'set -- a b; echo ${#-x}')" '${#-x} is still $# with a default'
+
 finish_tests
