@@ -1,7 +1,7 @@
 Name:           migash
 Version:        @VERSION@
 Release:        1%{?dist}
-Summary:        The miga-shell POSIX Shell library
+Summary:        The Miga Shell, a POSIX shell, and its library
 
 License:        MIT
 URL:            https://github.com/spk121/migash
@@ -36,21 +36,25 @@ find %{buildroot} -name '*.la' -delete
 
 %files
 %license LICENSE
+%doc README.md
+%{_bindir}/migash
 %{_libdir}/libmigash.so.*
 
 %files devel
-%{_includedir}/libmigash.h
-%{_includedir}/migash/api.h
-%{_includedir}/migash/migaconf.h
-%{_includedir}/migash/exec.h
-%{_includedir}/migash/frame.h
-%{_includedir}/migash/getopt.h
-%{_includedir}/migash/string_t.h
-%{_includedir}/migash/strlist.h
-%{_includedir}/migash/type_pub.h
+%{_includedir}/migash/libmigash.h
+%{_includedir}/migash/miga/api.h
+%{_includedir}/migash/miga/exec.h
+%{_includedir}/migash/miga/frame.h
+%{_includedir}/migash/miga/getopt.h
+%{_includedir}/migash/miga/migaconf.h
+%{_includedir}/migash/miga/mutex.h
+%{_includedir}/migash/miga/string_t.h
+%{_includedir}/migash/miga/strlist.h
+%{_includedir}/migash/miga/type_pub.h
+%{_includedir}/migash/miga/xalloc.h
 %{_libdir}/libmigash.so
 %{_libdir}/pkgconfig/migash.pc
 
 %changelog
-* Thu Mar 12 2026 Mike Gran <mike@lonelycactus.com> - 0.0.1-1
-- Initial commit
+* Mon Nov 30 2026 Mike Gran <mike@lonelycactus.com> - 0.0.1-1
+- First release
