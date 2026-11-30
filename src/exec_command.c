@@ -453,6 +453,12 @@ static void exec_child_run_script(miga_frame_t *frame, const char *path, char *c
 int exec_command_replace(miga_frame_t *frame, const char *cmd_name, char *const argv[],
                          char *const *envp, const char *search_path)
 {
+    /* PATH unset: the search is implementation-defined (XCU 2.9.1.4); use
+     * the same default path as command -v and type, so that what they report
+     * is what runs */
+    char default_path_buf[1024];
+    if (!search_path)
+        search_path = lib_default_path(default_path_buf, sizeof default_path_buf);
     if (search_path)
         setenv("PATH", search_path, 1);
 #if defined(HAVE_EXECVPE)
@@ -711,10 +717,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             goto done_execution;
         }
 
-        miga_builtin_category_t builtin_category;
-        miga_builtin_fn_t builtin_fn = NULL;
-        bool builtin_found = builtin_store_lookup(frame->executor->builtins, cmd_name, &builtin_fn,
-                                                  &builtin_category);
+        const builtin_entry_t *builtin_entry = builtin_store_find(frame->executor->builtins, cmd_name);
+        bool builtin_found = builtin_entry != NULL;
+        miga_builtin_category_t builtin_category =
+            builtin_found ? builtin_entry->category : MIGA_BUILTIN_CATEGORY_NONE;
 
         /* POSIX command search order: special builtins, then functions, then
          * regular builtins, then external utilities. */
@@ -783,7 +789,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             {
                 /* POSIX: a redirection error with a function or regular
                  * command fails that command (status 1); the shell goes on. */
-                exec_redirect_restore_redirections(frame, runtime_redirs);
+                /* a failed apply has already undone its own redirections */
                 report_builtin_error(frame, 1);
                 cmd_exit_status = 1;
                 strlist_destroy(&func_args);
@@ -817,13 +823,13 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             miga_exec_status_t redir_st = exec_redirect_apply_redirectons(frame, runtime_redirs);
             if (redir_st != MIGA_EXEC_STATUS_OK)
             {
-                exec_redirect_restore_redirections(frame, runtime_redirs);
+                /* a failed apply has already undone its own redirections */
                 report_builtin_error(frame, 1);
                 cmd_exit_status = 1;
                 goto done_execution;
             }
 
-            cmd_exit_status = builtin_run(frame, builtin_fn, cmd_name, expanded_words);
+            cmd_exit_status = builtin_run(frame, builtin_entry, cmd_name, expanded_words);
             report_builtin_error(frame, cmd_exit_status);
 
             exec_redirect_restore_redirections(frame, runtime_redirs);
@@ -842,14 +848,14 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             {
                 /* POSIX: a redirection error with a special builtin is a
                  * shell error (a non-interactive shell exits). */
-                exec_redirect_restore_redirections(frame, runtime_redirs);
+                /* a failed apply has already undone its own redirections */
                 report_builtin_error(frame, 1);
                 cmd_exit_status = 1;
                 status = redir_st;
                 goto done_execution;
             }
 
-            cmd_exit_status = builtin_run(frame, builtin_fn, cmd_name, expanded_words);
+            cmd_exit_status = builtin_run(frame, builtin_entry, cmd_name, expanded_words);
             /* POSIX XCU 2.8.1: an error in a special built-in (a usage error
              * it reported, or a failed exec of a command) is a shell error:
              * a non-interactive shell exits, an interactive one goes on. A
@@ -884,7 +890,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             (miga_exec_status_t)exec_redirect_apply_redirectons(frame, runtime_redirs);
         if (redir_st != MIGA_EXEC_STATUS_OK)
         {
-            exec_redirect_restore_redirections(frame, runtime_redirs);
+            /* a failed apply has already undone its own redirections */
             report_builtin_error(frame, 1);
             cmd_exit_status = 1;
             goto done_execution;
@@ -1063,7 +1069,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                     for (int i = 0; argv[i]; i++)
                         xfree(argv[i]);
                     xfree(argv);
-                    exec_redirect_restore_redirections(frame, runtime_redirs);
+                    /* a failed apply has already undone its own redirections */
                     report_builtin_error(frame, 1);
                     cmd_exit_status = 1;
                     goto done_execution;

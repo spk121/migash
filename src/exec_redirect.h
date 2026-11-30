@@ -69,6 +69,10 @@ exec_redirections_t *exec_redirections_create_from_ast_nodes(miga_frame_t *frame
  * Apply redirections from a runtime redirection list.
  * Dispatches to the correct platform-specific implementation.
  *
+ * Each successful apply is matched by exactly one restore (or commit), which
+ * undoes what that apply saved and nothing of an enclosing scope's. A failed
+ * apply undoes its own changes before returning: the caller must not restore.
+ *
  * @return MIGA_EXEC_STATUS_OK on success, MIGA_EXEC_STATUS_ERROR on failure.
  */
 miga_exec_status_t exec_redirect_apply_redirectons(miga_frame_t *frame,

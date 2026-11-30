@@ -286,6 +286,12 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
     if (count == 0)
         return MIGA_EXEC_STATUS_OK;
 
+    /* Output still buffered in stdio was written before the redirection and
+     * belongs to the current destinations: flush it before the descriptors
+     * change (an embedding program may have printed without flushing). */
+    fflush(stdout);
+    fflush(stderr);
+
     // Step 1: Collect unique FDs that will be redirected (to save only once).
     // We still do a pre-pass so that all backups are created before any
     // redirection is applied. This avoids a subtle ordering hazard: if the
@@ -896,11 +902,15 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
         return MIGA_EXEC_STATUS_ERROR;
     }
 
-    if (redirs->count == 0)
-        return MIGA_EXEC_STATUS_OK;
-
     miga_exec_t *executor = frame->executor;
     fd_table_t *fds = exec_frame_get_fds(frame);
+
+    /* Pushed even when empty: every apply is matched by one restore/commit,
+     * which undoes exactly what this apply saved (not an enclosing scope's
+     * redirections). */
+    struct redir_save_set_t *saves = save_set_push(executor);
+    if (redirs->count == 0)
+        return MIGA_EXEC_STATUS_OK;
 
     fflush(stdout);
     fflush(stderr);
@@ -965,17 +975,17 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
         if (!will_redirect[fd])
             continue;
 
-        /* Skip if already saved by an outer redirection scope — the outermost
-         * backup is the one we need to restore to; don't overwrite it. */
-        if (fds && fd_table_has_flag(fds, fd, FD_IS_REDIRECTED))
-            continue;
-
+        /* Always save, even when an outer scope has redirected this fd:
+         * restoring must bring it back to the outer scope's redirection, not
+         * to the shell's original descriptor. */
         log_debug("apply(ucrt): phase1 saving fd=%d before redirect", fd);
         int backup = dup_to_safe_slot(fd);
         if (backup < 0 && errno == EBADF)
         {
-            /* The fd is not open: there is nothing to save. */
-            log_debug("apply(ucrt): phase1 fd=%d not open; nothing to save", fd);
+            /* The fd is not open: nothing to save; restoring it means closing
+             * it again. */
+            log_debug("apply(ucrt): phase1 fd=%d not open; will restore by closing", fd);
+            save_set_add(saves, fd, -1);
             continue;
         }
         if (backup < 0)
@@ -993,6 +1003,7 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
             string_destroy(&saved_name);
             fd_table_mark_saved(fds, backup, fd);
         }
+        save_set_add(saves, fd, backup);
     }
 
     /* -----------------------------------------------------------------------
@@ -1336,89 +1347,67 @@ error_restore:
 
 void exec_restore_redirections_ucrt_c(miga_frame_t *frame)
 {
+    if (!frame)
+        return;
+
     fd_table_t *fds = exec_frame_get_fds(frame);
-    if (!fds)
-        return;
-
-    /* Take a snapshot of all saved FDs before mutating the table.
-     * fd_table_remove() compacts in place (swap-with-last), so iterating the
-     * live table while removing entries would skip or double-visit entries. */
-    size_t saved_count = 0;
-    int *saved_fds = fd_table_get_saved_fds(fds, &saved_count);
-    if (!saved_fds)
-        return;
-
-    log_debug("restore(ucrt): begin -- %zu saved fd(s) to restore", saved_count);
-    for (size_t i = 0; i < saved_count; i++)
+    struct redir_save_set_t *saves = save_set_pop(frame->executor);
+    if (!saves)
     {
-        int backup_fd = saved_fds[i];
-        int orig_fd = fd_table_get_original_fd(fds, backup_fd);
-        log_debug("restore(ucrt): [%zu] backup_fd=%d orig_fd=%d", i, backup_fd, orig_fd);
+        log_debug("restore(ucrt): nothing applied");
+        return;
+    }
 
-        /* Guard against a missing or corrupt table entry.
-         * fd_table_get_original_fd() returns -1 when the entry is absent or
-         * was never set up with fd_table_mark_saved(). _dup2(backup, -1)
-         * always fails, and fd_table_remove(fds, -1) silently no-ops, leaving
-         * the backup fd open and tracked forever. Close and evict it cleanly
-         * so we at least don't leak the OS handle. */
-        if (orig_fd < 0)
+    /* Builtins write through stdio. Anything still buffered belongs to the
+     * redirected destination, so flush before the descriptors change back. */
+    fflush(stdout);
+    fflush(stderr);
+
+    for (size_t k = saves->count; k-- > 0;)
+    {
+        int fd = saves->items[k].fd;
+        int backup_fd = saves->items[k].backup;
+
+        if (backup_fd < 0)
         {
-            log_warn("exec_restore_redirections_ucrt_c: saved fd %d has no recorded original; "
-                     "closing and skipping",
-                     backup_fd);
-            ucrt_close(backup_fd);
-            fd_table_mark_closed(fds, backup_fd);
-            fd_table_remove(fds, backup_fd);
+            /* The descriptor was not open before the redirection. */
+            ucrt_close(fd);
+            if (fds)
+            {
+                fd_table_mark_closed(fds, fd);
+                fd_table_remove(fds, fd);
+            }
             continue;
         }
 
-        /* Flush before restoring so any buffered data written to the
-         * redirected destination is committed before the fd is rewired back. */
-        if (orig_fd == 1)
-        {
-            log_debug("restore(ucrt): fflush(stdout) before _dup2");
-            fflush(stdout);
-        }
-        if (orig_fd == 2)
-        {
-            log_debug("restore(ucrt): fflush(stderr) before _dup2");
-            fflush(stderr);
-        }
+        if (ucrt_dup2(backup_fd, fd) < 0)
+            log_warn("restore(ucrt): _dup2(%d, %d) failed: %s", backup_fd, fd, strerror(errno));
+        else if (fds)
+            fd_table_mark_open(fds, fd);
 
-        log_debug("restore(ucrt): _dup2(%d -> %d) restoring fd=%d from backup", backup_fd, orig_fd,
-                  orig_fd);
-        if (ucrt_dup2(backup_fd, orig_fd) < 0)
-        {
-            log_warn("restore(ucrt): _dup2(%d, %d) failed: %s", backup_fd, orig_fd,
-                     strerror(errno));
-        }
-        else
-        {
-            fd_table_mark_open(fds, orig_fd);
-        }
-
-        log_debug("restore(ucrt): _close(%d) backup fd", backup_fd);
         ucrt_close(backup_fd);
-
-        /* Bug 5 fix: after _dup2(backup_fd, orig_fd) the original fd is live
-         * again — do NOT remove its table entry.  Removing it caused the
-         * shell's fd tracking to diverge from reality: subsequent
-         * fd_table_has_flag(fds, orig_fd, FD_IS_REDIRECTED) calls returned false
-         * even when another redirection was in flight, leading to double-saves
-         * and leaked backup fds.
-         *
-         * The correct cleanup is:
-         *   - Clear FD_IS_REDIRECTED from orig_fd so it is known to be "normal"
-         *     again.  (Leave any other flags, e.g. FD_IS_CLOSE_ON_EXEC, intact.)
-         *   - Remove the backup entry entirely — it is now closed and gone. */
-        fd_table_clear_flag(fds, orig_fd, FD_IS_REDIRECTED);
-
-        fd_table_mark_closed(fds, backup_fd);
-        fd_table_remove(fds, backup_fd);
+        if (fds)
+        {
+            /* fd is live again. An enclosing redirection may still own it, so
+             * only drop our own marks: the backup entry, and the REDIRECTED
+             * flag when no outer save set still covers this descriptor. */
+            bool outer = false;
+            for (struct redir_save_set_t *o = frame->executor->redir_saves; o && !outer; o = o->next)
+                for (size_t m = 0; m < o->count; m++)
+                    if (o->items[m].fd == fd)
+                    {
+                        outer = true;
+                        break;
+                    }
+            if (!outer)
+                fd_table_clear_flag(fds, fd, FD_IS_REDIRECTED);
+            fd_table_mark_closed(fds, backup_fd);
+            fd_table_remove(fds, backup_fd);
+        }
     }
 
     log_debug("restore(ucrt): complete");
-    xfree(saved_fds);
+    save_set_destroy(saves);
 }
 #endif
 

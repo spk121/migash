@@ -164,6 +164,8 @@ void exec_destroy(miga_exec_t **executor_ptr)
     if (e->working_directory)
         string_destroy(&e->working_directory);
     string_destroy(&e->shell_name);
+    if (e->builtin_provider)
+        string_destroy(&e->builtin_provider);
     string_destroy(&e->error_msg);
 
     if (e->last_argument)
@@ -307,6 +309,23 @@ const char *exec_get_shell_name_cstr(const miga_exec_t *executor)
     if (!executor->shell_name)
         return NULL;
     return string_cstr(executor->shell_name);
+}
+
+bool exec_set_builtin_provider_cstr(miga_exec_t *executor, const char *provider)
+{
+    Expects_not_null(executor);
+
+    if (executor->builtin_provider)
+        string_destroy(&executor->builtin_provider);
+    if (provider && *provider)
+        executor->builtin_provider = string_create_from_cstr(provider);
+    return true;
+}
+
+const char *exec_get_builtin_provider_cstr(const miga_exec_t *executor)
+{
+    Expects_not_null(executor);
+    return executor->builtin_provider ? string_cstr(executor->builtin_provider) : NULL;
 }
 
 bool exec_set_shell_name_cstr(miga_exec_t *executor, const char *shell_name)
@@ -867,12 +886,244 @@ miga_frame_t *exec_get_current_frame(const miga_exec_t *executor)
  * Builtin Registration (delegates to builtin_store)
  * ============================================================================ */
 
+/* Whether NAME is acceptable for a builtin defined by an embedding program. */
+static miga_builtin_status_t check_builtin_name(const char *name)
+{
+    if (!name || !*name || strpbrk(name, "/= \t\n'\"\\`$") != NULL)
+        return MIGA_BUILTIN_INVALID_NAME;
+    if (token_is_reserved_word(name))
+        return MIGA_BUILTIN_RESERVED_WORD;
+    if (builtin_is_special_name(name))
+        return MIGA_BUILTIN_SPECIAL;
+    return MIGA_BUILTIN_OK;
+}
+
+/* Whether NAME is a builtin now, or will be once setup installs the migash
+ * builtins. */
+static bool builtin_name_taken(const miga_exec_t *executor, const char *name)
+{
+    if (executor->builtins && builtin_store_has_entry(executor->builtins, name))
+        return builtin_store_find(executor->builtins, name) != NULL;
+    return !executor->nobuiltins && builtin_default_find(name) != NULL;
+}
+
+miga_builtin_status_t exec_define_builtin(miga_exec_t *executor, const miga_builtin_def_t *def)
+{
+    Expects_not_null(executor);
+
+    if (!def || def->struct_size != sizeof(miga_builtin_def_t) || !def->fn)
+        return MIGA_BUILTIN_BAD_DEFINITION;
+    miga_builtin_status_t st = check_builtin_name(def->name);
+    if (st != MIGA_BUILTIN_OK)
+        return st;
+    if (!(def->flags & MIGA_BUILTIN_FLAG_REPLACE) && builtin_name_taken(executor, def->name))
+        return MIGA_BUILTIN_EXISTS;
+
+    if (!executor->builtins)
+    {
+        executor->builtins = builtin_store_create();
+        if (!executor->builtins)
+            return MIGA_BUILTIN_NO_MEMORY;
+    }
+    builtin_impl_t impl = {.ex_fn = def->fn,
+                           .user_data = def->user_data,
+                           .free_user_data = def->free_user_data,
+                           .provider = def->provider,
+                           .synopsis = def->synopsis,
+                           .category = MIGA_BUILTIN_CATEGORY_REGULAR,
+                           .is_host = true};
+    return builtin_store_define(executor->builtins, def->name, &impl) ? MIGA_BUILTIN_OK
+                                                                      : MIGA_BUILTIN_NO_MEMORY;
+}
+
+miga_builtin_status_t exec_define_builtins(miga_exec_t *executor, const miga_builtin_def_t *defs,
+                                           size_t count, size_t *failed_index)
+{
+    Expects_not_null(executor);
+
+    if (!defs && count > 0)
+        return MIGA_BUILTIN_BAD_DEFINITION;
+    for (size_t i = 0; i < count; i++)
+    {
+        miga_builtin_status_t st = exec_define_builtin(executor, &defs[i]);
+        if (st != MIGA_BUILTIN_OK)
+        {
+            if (failed_index)
+                *failed_index = i;
+            return st;
+        }
+    }
+    return MIGA_BUILTIN_OK;
+}
+
+miga_builtin_status_t exec_disable_builtin(miga_exec_t *executor, const char *name)
+{
+    Expects_not_null(executor);
+
+    miga_builtin_status_t st = check_builtin_name(name);
+    if (st != MIGA_BUILTIN_OK)
+        return st;
+    if (!builtin_name_taken(executor, name))
+        return MIGA_BUILTIN_NOT_FOUND;
+    if (!executor->builtins)
+    {
+        executor->builtins = builtin_store_create();
+        if (!executor->builtins)
+            return MIGA_BUILTIN_NO_MEMORY;
+    }
+    return builtin_store_disable(executor->builtins, name) ? MIGA_BUILTIN_OK : MIGA_BUILTIN_NO_MEMORY;
+}
+
+miga_builtin_status_t exec_restore_builtin(miga_exec_t *executor, const char *name)
+{
+    Expects_not_null(executor);
+
+    miga_builtin_status_t st = check_builtin_name(name);
+    if (st != MIGA_BUILTIN_OK)
+        return st;
+    const builtin_default_t *d = executor->nobuiltins ? NULL : builtin_default_find(name);
+    bool had_entry = executor->builtins && builtin_store_has_entry(executor->builtins, name);
+    if (!had_entry && !d)
+        return MIGA_BUILTIN_NOT_FOUND;
+    if (had_entry)
+        builtin_store_remove(executor->builtins, name);
+    if (d)
+    {
+        /* the migash builtin again (before setup this is what setup would
+         * install anyway) */
+        if (!executor->builtins)
+            executor->builtins = builtin_store_create();
+        if (!executor->builtins || !builtin_store_set(executor->builtins, d->name, d->fn, d->category))
+            return MIGA_BUILTIN_NO_MEMORY;
+    }
+    return MIGA_BUILTIN_OK;
+}
+
+void exec_library_init(void)
+{
+    if (!miga_arena_get_global()->initialized)
+        miga_arena_init();
+}
+
+void exec_library_shutdown(void)
+{
+    miga_arena_end();
+}
+
+int exec_builtin_api_version(void)
+{
+    return MIGA_BUILTIN_API_VERSION;
+}
+
+miga_builtin_fn_t exec_get_default_builtin(const char *name, miga_builtin_category_t *category_out)
+{
+    const builtin_default_t *d = builtin_default_find(name);
+    if (category_out)
+        *category_out = d ? d->category : MIGA_BUILTIN_CATEGORY_NONE;
+    return d ? d->fn : NULL;
+}
+
+int exec_call_default_builtin(miga_frame_t *frame, strlist_t *args)
+{
+    Expects_not_null(frame);
+    Expects_not_null(args);
+
+    if (strlist_size(args) < 1)
+        return EXEC_EXIT_NOT_FOUND;
+    const builtin_default_t *d = builtin_default_find(string_cstr(strlist_at(args, 0)));
+    if (!d)
+        return EXEC_EXIT_NOT_FOUND;
+    return d->fn(frame, args);
+}
+
+/* One builtin in the listing of exec_for_each_builtin() */
+typedef struct builtin_listing_t
+{
+    const char *name;
+    miga_builtin_category_t category;
+    miga_builtin_origin_t origin;
+    const char *provider;
+    const char *synopsis;
+} builtin_listing_t;
+
+typedef struct builtin_listing_set_t
+{
+    builtin_listing_t *items;
+    size_t count;
+    size_t capacity;
+    const miga_exec_t *executor;
+} builtin_listing_set_t;
+
+static void listing_add(builtin_listing_set_t *set, const builtin_listing_t *item)
+{
+    if (set->count == set->capacity)
+    {
+        set->capacity = set->capacity ? set->capacity * 2 : 64;
+        set->items = xrealloc(set->items, set->capacity * sizeof *set->items);
+    }
+    set->items[set->count++] = *item;
+}
+
+static void listing_add_entry(const builtin_entry_t *e, void *context)
+{
+    builtin_listing_set_t *set = context;
+    if (e->disabled)
+        return;
+    builtin_listing_t item = {.name = e->name,
+                              .category = e->category,
+                              .origin = e->is_host ? MIGA_BUILTIN_ORIGIN_HOST : MIGA_BUILTIN_ORIGIN_MIGASH,
+                              .provider = e->is_host ? (e->provider ? e->provider
+                                                                    : exec_get_builtin_provider_cstr(set->executor))
+                                                     : NULL,
+                              .synopsis = e->synopsis};
+    listing_add(set, &item);
+}
+
+static int listing_compare(const void *a, const void *b)
+{
+    return strcmp(((const builtin_listing_t *)a)->name, ((const builtin_listing_t *)b)->name);
+}
+
+void exec_for_each_builtin(const miga_exec_t *executor, miga_builtin_iter_fn_t fn, void *context)
+{
+    Expects_not_null(executor);
+    if (!fn)
+        return;
+
+    builtin_listing_set_t set = {.executor = executor};
+    builtin_store_for_each_entry(executor->builtins, listing_add_entry, &set);
+    /* the migash builtins that setup has yet to install */
+    size_t n;
+    const builtin_default_t *table = builtin_default_table(&n);
+    for (size_t i = 0; i < n; i++)
+    {
+        const builtin_default_t *d = &table[i];
+        if (executor->builtins && builtin_store_has_entry(executor->builtins, d->name))
+            continue;
+        if (executor->nobuiltins && d->category != MIGA_BUILTIN_CATEGORY_SPECIAL)
+            continue;
+        builtin_listing_t item = {.name = d->name, .category = d->category, .origin = MIGA_BUILTIN_ORIGIN_MIGASH};
+        listing_add(&set, &item);
+    }
+    if (set.count > 0)
+        qsort(set.items, set.count, sizeof *set.items, listing_compare);
+    for (size_t i = 0; i < set.count; i++)
+        fn(set.items[i].name, set.items[i].category, set.items[i].origin, set.items[i].provider,
+           set.items[i].synopsis, context);
+    xfree(set.items);
+}
+
 bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_builtin_fn_t fn,
                                 miga_builtin_category_t category)
 {
     Expects_not_null(executor);
 
     if (!name || !fn)
+        return false;
+
+    /* A POSIX special builtin cannot be replaced, and a host cannot add a
+     * special builtin of its own: host builtins are regular builtins. */
+    if (builtin_is_special_name(name) || category == MIGA_BUILTIN_CATEGORY_SPECIAL)
         return false;
 
     /* The builtin store can be created at any time — it is not tied
@@ -884,20 +1135,15 @@ bool exec_register_builtin_cstr(miga_exec_t *executor, const char *name, miga_bu
             return false;
     }
 
-    /* Map the public enum to the internal enum.  The values are
-       deliberately kept in sync (both start at 0 for SPECIAL), but
-       we do an explicit conversion for type safety. */
-    miga_builtin_category_t internal_cat =
-        (category == MIGA_BUILTIN_CATEGORY_SPECIAL) ? MIGA_BUILTIN_CATEGORY_SPECIAL : MIGA_BUILTIN_CATEGORY_REGULAR;
-
-    return builtin_store_set(executor->builtins, name, (miga_builtin_fn_t)fn, internal_cat);
+    builtin_impl_t impl = {.fn = fn, .category = MIGA_BUILTIN_CATEGORY_REGULAR, .is_host = true};
+    return builtin_store_define(executor->builtins, name, &impl);
 }
 
 bool exec_unregister_builtin_cstr(miga_exec_t *executor, const char *name)
 {
     Expects_not_null(executor);
 
-    if (!name || !executor->builtins)
+    if (!name || !executor->builtins || builtin_is_special_name(name))
         return false;
 
     return builtin_store_remove(executor->builtins, name);
@@ -1063,13 +1309,11 @@ static miga_exec_status_t exec_setup_core(miga_exec_t *e, bool interactive)
         e->builtins = builtin_store_create();
     }
 
-    /* Register the default set of builtin commands unless suppressed.
-     * builtins_init_default uses builtin_store_set which replaces duplicates,
-     * so this is safe even if the caller pre-registered some builtins. */
-    if (!e->nobuiltins)
-    {
-        builtins_init_default(e->builtins);
-    }
+    /* Register the default set of builtin commands unless suppressed. A
+     * builtin the host registered before setup keeps its definition. */
+    /* nobuiltins: only the POSIX special builtins, without which the shell
+     * would not be a POSIX shell */
+    builtins_init_default(e->builtins, e->nobuiltins);
 
     // e->env_vars is only used for debugging and for keeping a permanent record of the
     // initial environment variables.

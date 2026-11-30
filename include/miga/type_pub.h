@@ -72,6 +72,69 @@ typedef enum miga_builtin_category_t
    non-zero indicates failure. See EXEC_EXIT_* for standard values. */
  typedef int (*miga_builtin_fn_t)(miga_frame_t *frame, strlist_t *args);
 
+/* The version of the builtin API described by these headers: compare it
+   with exec_builtin_api_version() before defining builtins. Bumped when the
+   builtin ABI changes incompatibly. */
+#define MIGA_BUILTIN_API_VERSION 1
+
+/* A builtin defined by an embedding program, with a context pointer: the
+   USER_DATA given in its definition. ARGS[0] is the name it was invoked by;
+   all words are fully expanded. Returns the exit status. */
+typedef int (*miga_builtin_ex_fn_t)(miga_frame_t *frame, strlist_t *args, void *user_data);
+
+/* Releases a builtin's user data: called when the definition is replaced or
+   removed and when the executor is destroyed (not in forked children). */
+typedef void (*miga_builtin_free_fn_t)(void *user_data);
+
+/* Flags for miga_builtin_def_t. */
+typedef enum miga_builtin_flags_t
+{
+    MIGA_BUILTIN_FLAG_NONE = 0,
+    MIGA_BUILTIN_FLAG_REPLACE = 1 << 0 /**< replacing an existing regular builtin is intended */
+} miga_builtin_flags_t;
+
+/* The definition of a builtin supplied by an embedding program. Such a
+   builtin is always a regular builtin: POSIX special builtins cannot be
+   replaced and no new ones can be added. Set STRUCT_SIZE to
+   sizeof(miga_builtin_def_t). The strings are copied. */
+typedef struct miga_builtin_def_t
+{
+    size_t struct_size;                    /**< sizeof(miga_builtin_def_t) */
+    const char *name;                      /**< the command name */
+    miga_builtin_ex_fn_t fn;               /**< the implementation */
+    void *user_data;                       /**< passed to FN */
+    miga_builtin_free_fn_t free_user_data; /**< may be NULL */
+    const char *provider;                  /**< reported by type; may be NULL */
+    const char *synopsis;                  /**< e.g. "hello [name]"; may be NULL */
+    unsigned flags;                        /**< miga_builtin_flags_t */
+} miga_builtin_def_t;
+
+/* Where a builtin comes from, as reported by exec_for_each_builtin(). */
+typedef enum miga_builtin_origin_t
+{
+    MIGA_BUILTIN_ORIGIN_MIGASH, /**< a migash builtin, not overridden */
+    MIGA_BUILTIN_ORIGIN_HOST    /**< defined by the embedding program */
+} miga_builtin_origin_t;
+
+/* Called by exec_for_each_builtin() for each builtin. PROVIDER and SYNOPSIS
+   may be NULL. */
+typedef void (*miga_builtin_iter_fn_t)(const char *name, miga_builtin_category_t category,
+                                       miga_builtin_origin_t origin, const char *provider,
+                                       const char *synopsis, void *context);
+
+/* The result of defining, disabling or restoring a builtin. */
+typedef enum miga_builtin_status_t
+{
+    MIGA_BUILTIN_OK = 0,
+    MIGA_BUILTIN_INVALID_NAME,   /**< empty, or contains '/', '=', blanks, quotes or '$' */
+    MIGA_BUILTIN_RESERVED_WORD,  /**< a reserved word ("if", "{", ...) */
+    MIGA_BUILTIN_SPECIAL,        /**< a POSIX special builtin: cannot be changed */
+    MIGA_BUILTIN_EXISTS,         /**< the name is taken and REPLACE was not given */
+    MIGA_BUILTIN_NOT_FOUND,      /**< not a builtin */
+    MIGA_BUILTIN_BAD_DEFINITION, /**< NULL definition or function, wrong struct_size */
+    MIGA_BUILTIN_NO_MEMORY
+} miga_builtin_status_t;
+
 /* This set of logical flags describe the different types of expansions that
    can be performed on a string. */
 typedef enum miga_expand_flags_t

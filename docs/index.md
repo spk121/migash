@@ -72,6 +72,9 @@ This document provides an overview of the sh23 shell command and shell language.
 - [Debugging Interactive Shell Sessions](debugging-interactive-shell-sessions.md) - TODO
 - [Security Considerations in Interactive Shells](security-considerations-interactive-shells.md) - TODO
 
+### Embedding
+- [Embedding migash: builtins written in C](embedding-builtins.md)
+
 ### Appendices
 - [Symbol Index](symbol-index.md)
 - [Availability Notes](availability.md)

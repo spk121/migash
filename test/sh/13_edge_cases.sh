@@ -461,4 +461,13 @@ result=$($SH -c 'for a=b in 1; do echo body; done' 2>&1)
 case $result in *body*) r=bad ;; *"valid identifier"*|*"Bad for loop variable"*) r=ok ;; *) r="$result" ;; esac
 assert_eq "ok" "$r" "for with an invalid variable name is reported as such"
 
+# A redirection that fails for one command inside a redirected group does not
+# undo the group's own redirection for the commands after it
+RG="${TMPDIR:-/tmp}/redir_group_$$"
+for c in 'true' 'f() { :; }; f'; do
+    $SH -c "{ echo a; $c >/nonexistent_dir_zz/x; echo b; } >'$RG' 2>/dev/null"
+    assert_eq "a b" "$(tr '\n' ' ' <"$RG" | sed 's/ $//')" "a failed redirection inside a redirected group ($c)"
+done
+rm -f "$RG"
+
 finish_tests

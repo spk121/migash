@@ -200,4 +200,10 @@ assert_eq "2" "$result" "exec passes the current value of an exported variable"
 $SH -c 'PATH=/nonexistent; exec ls' >/dev/null 2>&1
 assert_eq "127" "$?" "exec searches the PATH the shell has"
 
+# With PATH unset, what command -v reports is what runs (the search path is
+# then implementation-defined, XCU 2.9.1.4)
+SH="${TEST_SHELL:-sh}"
+result=$(env -u PATH "$SH" -c 'p=$(command -v id) && id -u >/dev/null && echo agree' 2>/dev/null)
+assert_eq "agree" "$result" "with PATH not in the environment, a command command -v finds runs"
+
 finish_tests

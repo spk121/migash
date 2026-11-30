@@ -164,6 +164,7 @@ struct miga_exec_t
     char *const *envp;
 
     string_t *shell_name;
+    string_t *builtin_provider; /* shown by type for host builtins with no provider of their own */
     strlist_t *shell_args;
     strlist_t *env_vars;
 

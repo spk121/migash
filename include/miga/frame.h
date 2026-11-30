@@ -400,6 +400,23 @@ MIGA_API miga_exec_status_t frame_call_function(miga_frame_t *frame, const strin
                                   const strlist_t *args);
 
 /* ============================================================================
+ * Standard Streams
+ * ============================================================================ */
+
+/**
+ * The streams a builtin reads its standard input from and writes its standard
+ * output and error to. A builtin written in C should use these rather than
+ * stdin, stdout and stderr: where redirections are done by switching FILE
+ * pointers (the ISO C build) they are the redirected streams. On POSIX and
+ * UCRT, where redirections act on file descriptors, they are stdin, stdout
+ * and stderr. The executor flushes the standard output after a builtin and
+ * reports a write error.
+ */
+MIGA_API FILE *frame_stdin(miga_frame_t *frame);
+MIGA_API FILE *frame_stdout(miga_frame_t *frame);
+MIGA_API FILE *frame_stderr(miga_frame_t *frame);
+
+/* ============================================================================
  * Exit Status
  * ============================================================================ */
 
@@ -630,7 +647,9 @@ MIGA_API miga_exec_status_t frame_execute_string_cstr(miga_frame_t *frame, const
  * @return MIGA_EXEC_STATUS_OK on success, MIGA_EXEC_STATUS_ERROR on error
  */
 MIGA_API miga_exec_status_t frame_execute_string_as_eval(miga_frame_t *frame, const string_t *command);
+#if 0 /* declared but not implemented */
 MIGA_API miga_exec_status_t frame_execute_string_as_eval_cstr(miga_frame_t *frame, const char *command);
+#endif
 
 MIGA_EXTERN_C_END
 
