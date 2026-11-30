@@ -163,4 +163,11 @@ second" "$result" "a function that redefines itself finishes running"
 f() { (return 4; echo no); echo "after $?"; }
 assert_eq "after 4" "$(f)" "return inside ( ) in a function"
 
+
+# unset of a readonly variable is an error of a special built-in
+result=$($SH -c 'readonly ro_un=1; unset ro_un; echo continued' 2>/dev/null)
+assert_eq "" "$result" "unset of a readonly variable ends a non-interactive shell"
+result=$($SH -c 'readonly ro_un=1; command unset ro_un 2>/dev/null; echo continued')
+assert_eq "continued" "$result" "through command it does not"
+
 finish_tests

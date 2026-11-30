@@ -2735,15 +2735,16 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
                 flag_v++;
             break;
         case '?':
-            fprintf(stderr, "unset: Unrecognized option: '-%c'\n", state.optopt);
             flag_err++;
             break;
         }
     }
     string_destroy(&opts);
+    /* Errors are reported through the frame, so that the shell treats them
+     * as errors of a special built-in (a non-interactive shell exits) */
     if (flag_err)
     {
-        fprintf(stderr, "usage:");
+        frame_set_error_printf(frame, "unset: usage: unset [-f|-v] name ...");
         return 2;
     }
     for (int i = state.optind; i < strlist_size(args); i++)
@@ -2756,8 +2757,8 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
             miga_func_status_t err = frame_unset_function(frame, strlist_at(args, i));
             if (err == MIGA_FUNC_STATUS_EMPTY_NAME || err == MIGA_FUNC_STATUS_INVALID_NAME)
             {
-                fprintf(stderr, "unset: invalid function name '%s'\n",
-                        string_cstr(strlist_at(args, i)));
+                frame_set_error_printf(frame, "unset: %s: invalid function name",
+                                       string_cstr(strlist_at(args, i)));
                 err_count++;
             }
         }
@@ -2769,8 +2770,8 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
              * not exist at all is not an error. */
             if (frame_variable_is_readonly(frame, strlist_at(args, i)))
             {
-                fprintf(stderr, "unset: variable '%s' is read-only\n",
-                        string_cstr(strlist_at(args, i)));
+                frame_set_error_printf(frame, "unset: %s: is read only",
+                                       string_cstr(strlist_at(args, i)));
                 err_count++;
             }
             else
