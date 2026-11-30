@@ -6,12 +6,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Conformance
 
-- **Traps in pipeline children.** A command of a pipeline runs in a subshell,
-  where traps other than ignored ones must be reset (XCU 2.11); migash keeps
-  the parent's action there. In
-  `trap 'echo caught' USR1; { sh -c 'kill -USR1 $PPID'; echo x; } | cat` the
-  pipeline element prints `caught` and goes on, where dash and bash end it.
-  Command substitutions and `( )` subshells reset their traps correctly.
 - **`kill -l` order.** The list is printed in the order of the signal table,
   not by number (`6) ABRT  8) FPE  9) KILL  7) BUS`, and `31) SYS` before
   `13) PIPE`).

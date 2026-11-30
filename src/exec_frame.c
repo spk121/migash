@@ -2630,8 +2630,32 @@ exec_frame_execute_result_t exec_frame_execute_pipeline_orchestrate(miga_frame_t
                 close(pipes[j]);
             }
 
-            /* Execute the command */
-            exec_frame_execute_result_t cmd_result = exec_frame_execute_dispatch(frame, cmd);
+            /* The command runs in a subshell environment (XCU 2.9.2): traps
+             * that are not ignored are reset, and popping the frame runs an
+             * EXIT trap the command itself set. */
+            miga_exec_t *executor = frame->executor;
+            miga_frame_t *sub = exec_frame_push(frame, EXEC_FRAME_SUBSHELL, executor, NULL);
+            exec_frame_execute_result_t cmd_result = exec_frame_execute_dispatch(sub, cmd);
+            int code = cmd_result.has_exit_status ? cmd_result.exit_status : 0;
+            if (cmd_result.status == MIGA_EXEC_STATUS_ERROR)
+            {
+                /* A shell error ends the command, reported as the top level
+                 * would */
+                const char *err = exec_get_error_cstr(executor);
+                if (err && err[0])
+                {
+                    fprintf(stderr, "%s: %s\n", string_cstr(executor->shell_name), err);
+                    exec_clear_error(executor);
+                }
+                if (code == 0)
+                    code = 2;
+            }
+            executor->last_exit_status = code;
+            sub->last_exit_status = code;
+            exec_frame_pop(&sub);
+            /* exit in an EXIT trap sets the status */
+            if (executor->exit_requested)
+                code = executor->last_exit_status;
 
             /* Exit the child with the command's exit status. ("!" is applied
              * once by the parent to the pipeline's status, not per command.) */
@@ -2639,7 +2663,7 @@ exec_frame_execute_result_t exec_frame_execute_pipeline_orchestrate(miga_frame_t
              * expand_command_subst(). */
             fflush(stdout);
             fflush(stderr);
-            _exit(cmd_result.has_exit_status ? cmd_result.exit_status : 0);
+            _exit(code & 0xff);
         }
 
         /* ---- Parent process ---- */

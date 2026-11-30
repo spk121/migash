@@ -277,4 +277,20 @@ end" "$result" "break in a trap action leaves the loop"
 result=$($SH -c "trap 'continue' USR1; for i in 1 2; do kill -USR1 \$\$; echo no; done; echo end" 2>&1)
 assert_eq "end" "$result" "continue in a trap action goes on with the loop"
 
+# A command of a pipeline runs in a subshell: its traps are reset, so a
+# trapped signal sent to it takes the default action and ends it
+result=$($SH -c "trap 'echo caught' USR1; { sh -c 'kill -USR1 \$PPID'; echo x; } | cat; echo end" 2>/dev/null)
+assert_eq "end" "$result" "a pipeline command resets the parent's traps"
+
+# ... ignored signals stay ignored there
+result=$($SH -c "trap '' USR1; { sh -c 'kill -USR1 \$PPID'; echo x; } | cat" 2>&1)
+assert_eq "x" "$result" "a pipeline command keeps ignored signals ignored"
+
+# ... and it runs an EXIT trap it sets itself, but not the parent's
+result=$($SH -c "trap 'echo outer' EXIT; true | { trap 'echo inner' EXIT; echo body; }; echo after" 2>&1)
+assert_eq "body
+inner
+after
+outer" "$result" "a pipeline command runs only its own EXIT trap"
+
 finish_tests
