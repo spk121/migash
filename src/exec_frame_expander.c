@@ -1648,6 +1648,19 @@ static void fb_append_parts(miga_frame_t *frame, field_builder_t *fb, const part
                               part->was_double_quoted && part->param_name &&
                               string_length(part->param_name) == 1;
         bool quoted_at = quoted_special && string_cstr(part->param_name)[0] == '@';
+        if (!quoted_at && part->type == PART_PARAMETER && part->was_double_quoted &&
+            part->param_name && string_compare_cstr(part->param_name, "@") == 0 &&
+            (part->param_kind == PARAM_USE_DEFAULT || part->param_kind == PARAM_ASSIGN_DEFAULT ||
+             part->param_kind == PARAM_ERROR_IF_UNSET))
+        {
+            /* "${@-word}" and the like: when the parameters are used rather
+             * than the word, they give one field each, as "$@" does */
+            string_t *v = get_parameter_value(frame, part->param_name);
+            bool missing = part->has_colon ? (v == NULL || string_length(v) == 0) : v == NULL;
+            if (v)
+                string_destroy(&v);
+            quoted_at = !missing;
+        }
         bool quoted_star = quoted_special && string_cstr(part->param_name)[0] == '*';
 
         if (quoted_star)
