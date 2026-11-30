@@ -23,4 +23,9 @@ assert_eq "-x" "$(basename -- -x)" "basename accepts -- before an operand that s
 assert_eq "-x" "$(dirname -- -x/y)" "dirname accepts -- before an operand that starts with -"
 assert_eq "-" "$(basename -)" "basename treats - as an operand"
 
+# A backslash is an ordinary character in a POSIX pathname
+assert_eq 'a\b' "$(basename 'a\b')" "basename does not treat backslash as a separator"
+assert_eq '.' "$(dirname 'x\y')" "dirname does not treat backslash as a separator"
+assert_eq '/p' "$(dirname '/p/q\r')" "dirname keeps a backslash inside the last component"
+
 finish_tests

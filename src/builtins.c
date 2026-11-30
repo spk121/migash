@@ -6746,6 +6746,18 @@ int builtin_return(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
+/* Pathname component separator: only '/' on POSIX; Windows also accepts
+ * '\\'. (On POSIX a backslash is an ordinary character in a file name.) */
+#ifdef MIGA_UCRT_API
+#define PATH_BACKSLASH_IS_SEPARATOR 1
+#else
+#define PATH_BACKSLASH_IS_SEPARATOR 0
+#endif
+static bool is_path_separator(char c)
+{
+    return c == '/' || (PATH_BACKSLASH_IS_SEPARATOR && c == '\\');
+}
+
 int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
@@ -6754,12 +6766,12 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     int argc = strlist_size(args);
 
     /* basename has no options; "--" ends them (XCU 12.2 guideline 10) */
-    int first = 1;
+    int opnd = 1;
     if (argc > 1)
     {
         const char *a1 = string_cstr(strlist_at(args, 1));
         if (strcmp(a1, "--") == 0)
-            first = 2;
+            opnd = 2;
         else if (a1[0] == '-' && a1[1] != '\0')
         {
             frame_set_error_printf(frame, "basename: %s: invalid option", a1);
@@ -6768,15 +6780,15 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Usage check */
-    int nops = argc - first;
+    int nops = argc - opnd;
     if (nops < 1 || nops > 2)
     {
         frame_set_error_printf(frame, "basename: usage: basename string [suffix]");
         return 2;
     }
 
-    const string_t *path_arg = strlist_at(args, first);
-    const string_t *suffix = (nops == 2) ? strlist_at(args, first + 1) : NULL;
+    const string_t *path_arg = strlist_at(args, opnd);
+    const string_t *suffix = (nops == 2) ? strlist_at(args, opnd + 1) : NULL;
 
     /* Handle empty string */
     if (!path_arg || string_empty(path_arg))
@@ -6793,7 +6805,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     while (len > 1)
     {
         char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
+        if (is_path_separator(last))
         {
             string_pop_back(work);
             len--;
@@ -6808,7 +6820,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     if (len == 1)
     {
         char first = string_at(work, 0);
-        if (first == '/' || first == '\\')
+        if (is_path_separator(first))
         {
             printf("/\n");
             string_destroy(&work);
@@ -6818,7 +6830,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 
     /* Find last slash */
     int last_slash_pos = string_rfind_cstr(work, "/");
-    int last_backslash_pos = string_rfind_cstr(work, "\\");
+    int last_backslash_pos = PATH_BACKSLASH_IS_SEPARATOR ? string_rfind_cstr(work, "\\") : -1;
 
     /* Use whichever is later */
     int last_sep_pos = -1;
@@ -6896,12 +6908,12 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     int argc = strlist_size(args);
 
     /* dirname has no options; "--" ends them (XCU 12.2 guideline 10) */
-    int first = 1;
+    int opnd = 1;
     if (argc > 1)
     {
         const char *a1 = string_cstr(strlist_at(args, 1));
         if (strcmp(a1, "--") == 0)
-            first = 2;
+            opnd = 2;
         else if (a1[0] == '-' && a1[1] != '\0')
         {
             fprintf(stderr, "dirname: %s: invalid option\n", a1);
@@ -6910,13 +6922,13 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* Usage check */
-    if (argc - first != 1)
+    if (argc - opnd != 1)
     {
         fprintf(stderr, "dirname: usage: dirname string\n");
         return 2;
     }
 
-    const string_t *path_arg = strlist_at(args, first);
+    const string_t *path_arg = strlist_at(args, opnd);
 
     log_debug("dirname: path_arg %s", string_cstr(path_arg));
 
@@ -6935,7 +6947,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     while (len > 1)
     {
         char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
+        if (is_path_separator(last))
         {
             string_pop_back(work);
             len--;
@@ -6950,7 +6962,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     if (len == 1)
     {
         char first = string_at(work, 0);
-        if (first == '/' || first == '\\')
+        if (is_path_separator(first))
         {
             printf("/\n");
             string_destroy(&work);
@@ -6959,7 +6971,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* If no slashes, return "." */
-    int has_slash_pos = string_find_first_of_cstr(work, "/\\");
+    int has_slash_pos = string_find_first_of_cstr(work, PATH_BACKSLASH_IS_SEPARATOR ? "/\\" : "/");
     if (has_slash_pos < 0)
     {
         printf(".\n");
@@ -6969,7 +6981,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
 
     /* Find last slash */
     int last_slash_pos = string_rfind_cstr(work, "/");
-    int last_backslash_pos = string_rfind_cstr(work, "\\");
+    int last_backslash_pos = PATH_BACKSLASH_IS_SEPARATOR ? string_rfind_cstr(work, "\\") : -1;
 
     /* Use whichever is later */
     int last_sep_pos = -1;
@@ -6991,7 +7003,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     while (len > 1)
     {
         char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
+        if (is_path_separator(last))
         {
             string_pop_back(work);
             len--;
@@ -7003,7 +7015,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     }
 
     /* If we ended up with empty string or only slashes, return "/" */
-    if (len == 0 || (len == 1 && (string_at(work, 0) == '/' || string_at(work, 0) == '\\')))
+    if (len == 0 || (len == 1 && is_path_separator(string_at(work, 0))))
     {
         printf("/\n");
     }
