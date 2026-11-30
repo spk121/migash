@@ -191,4 +191,13 @@ assert_eq "ran-from-cwd" "$result" "an empty PATH entry in the middle is the cur
 assert_eq "127" "$?" "a command not found with an empty PATH gives 127"
 rm -rf "$pe_dir"
 
+
+# exec runs the command with the shell's environment and PATH
+result=$($SH -c 'ex_v=1 exec sh -c "echo \$ex_v"')
+assert_eq "1" "$result" "a prefix assignment reaches the command exec runs"
+result=$($SH -c 'export ex_w=1; ex_w=2; exec sh -c "echo \$ex_w"')
+assert_eq "2" "$result" "exec passes the current value of an exported variable"
+$SH -c 'PATH=/nonexistent; exec ls' >/dev/null 2>&1
+assert_eq "127" "$?" "exec searches the PATH the shell has"
+
 finish_tests

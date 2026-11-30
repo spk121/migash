@@ -51,6 +51,7 @@
 #include "miga/frame.h"
 #include "exec_types_internal.h"
 #include "exec_frame.h"
+#include "exec_command.h"
 #include "trap_store.h"
 #include "func_store.h"
 #include "job_store.h"
@@ -537,19 +538,24 @@ int builtin_exec(miga_frame_t *frame, const strlist_t *args)
     }
 
 #ifdef MIGA_POSIX_API
-    // Build argv for execvp
-    char **argv = xmalloc((argc) * sizeof(char *));
+    /* Run the command with the shell's exported variables (prefix
+     * assignments have been exported for it) and the shell's PATH, through
+     * the same search as any external command */
+    char **argv = xmalloc((size_t)argc * sizeof(char *));
     for (int i = 1; i < argc; ++i)
-    {
         argv[i - 1] = (char *)string_cstr(strlist_at(args, i));
-    }
     argv[argc - 1] = NULL;
 
-    execvp(argv[0], argv);
-    // If execvp returns, it failed
-    fprintf(stderr, "exec: %s: %s\n", argv[0], strerror(errno));
+    string_t *path = frame_has_variable_cstr(frame, "PATH") ? frame_get_variable_cstr(frame, "PATH")
+                                                            : NULL;
+    char *const *envp = variable_store_get_envp(frame->variables);
+    fflush(stdout);
+    fflush(stderr);
+    int status = exec_command_replace(frame, argv[0], argv, envp, path ? string_cstr(path) : NULL);
+    if (path)
+        string_destroy(&path);
     xfree(argv);
-    return 127;
+    return status;
 #elif defined(MIGA_UCRT_API)
     // Build argv for _execvp
     char **argv = xmalloc((argc) * sizeof(char *));
