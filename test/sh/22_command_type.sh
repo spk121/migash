@@ -148,4 +148,14 @@ rm -rf "$nsdir"
 unset -f migash_no_such_function
 assert_eq "0" "$?" "unset -f of an undefined function succeeds"
 
+
+# A function may unset or redefine itself while it runs
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'f() { unset -f f; echo once; }; f; f 2>/dev/null || echo gone' 2>&1)
+assert_eq "once
+gone" "$result" "a function that unsets itself finishes running"
+result=$($SH -c 'f() { f() { echo second; }; echo first; }; f; f' 2>&1)
+assert_eq "first
+second" "$result" "a function that redefines itself finishes running"
+
 finish_tests

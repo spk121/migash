@@ -76,11 +76,68 @@ func_store_t *func_store_clone(const func_store_t *other)
     return new_store;
 }
 
+/* Keep the definition stored under @p name alive while calls are running:
+ * take its body and redirections out of the map entry, which is then freed
+ * or overwritten without them. */
+static void retire_if_busy(func_store_t *store, const string_t *name)
+{
+    if (store->active_calls <= 0)
+        return;
+    int32_t idx = func_map_find(store->map, name);
+    if (idx < 0)
+        return;
+    func_map_mapped_t *mapped = &store->map->entries[idx].mapped;
+    if (store->retired_count >= store->retired_cap)
+    {
+        store->retired_cap = store->retired_cap ? store->retired_cap * 2 : 4;
+        store->retired_bodies =
+            xrealloc(store->retired_bodies, (size_t)store->retired_cap * sizeof(ast_node_t *));
+        store->retired_redirs = xrealloc(store->retired_redirs,
+                                         (size_t)store->retired_cap * sizeof(exec_redirections_t *));
+    }
+    store->retired_bodies[store->retired_count] = mapped->func;
+    store->retired_redirs[store->retired_count] = mapped->redirections;
+    store->retired_count++;
+    mapped->func = NULL;
+    mapped->redirections = NULL;
+}
+
+static void free_retired(func_store_t *store)
+{
+    for (int i = 0; i < store->retired_count; i++)
+    {
+        if (store->retired_bodies[i])
+            ast_node_destroy(&store->retired_bodies[i]);
+        if (store->retired_redirs[i])
+            exec_redirections_destroy(&store->retired_redirs[i]);
+    }
+    store->retired_count = 0;
+}
+
+void func_store_begin_call(func_store_t *store)
+{
+    if (store)
+        store->active_calls++;
+}
+
+void func_store_end_call(func_store_t *store)
+{
+    if (!store)
+        return;
+    if (store->active_calls > 0)
+        store->active_calls--;
+    if (store->active_calls == 0)
+        free_retired(store);
+}
+
 void func_store_destroy(func_store_t **store)
 {
     if (!store || !*store)
         return;
 
+    free_retired(*store);
+    xfree((*store)->retired_bodies);
+    xfree((*store)->retired_redirs);
     func_map_destroy(&(*store)->map);
     xfree(*store);
     *store = NULL;
@@ -146,6 +203,7 @@ func_store_error_t func_store_remove(func_store_t *store, const string_t *name)
     if (!func_map_contains(store->map, name))
         return FUNC_STORE_ERROR_NOT_FOUND;
 
+    retire_if_busy(store, name);
     func_map_erase(store->map, name);
     return FUNC_STORE_ERROR_NONE;
 }
@@ -262,6 +320,8 @@ func_store_insert_result_t func_store_add_ex(func_store_t *store, const string_t
     mapped.func = ast_node_clone(value);
     mapped.redirections = redirections ? exec_redirections_clone(redirections) : NULL;
 
+    if (!result.was_new)
+        retire_if_busy(store, name);
     func_map_insert_or_assign_move(store->map, name, &mapped);
 
     result.error = FUNC_STORE_ERROR_NONE;

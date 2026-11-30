@@ -707,8 +707,13 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                 goto done_execution;
             }
 
+            /* The function may unset or redefine itself while it runs: the
+             * store keeps the running definition alive until it returns */
+            func_store_t *defining_store = frame->functions;
+            func_store_begin_call(defining_store);
             exec_frame_execute_result_t func_result =
                 exec_frame_execute_function_body(frame, func_body, func_args, func_redirs);
+            func_store_end_call(defining_store);
             cmd_exit_status = func_result.exit_status;
 
             /* 'exit' inside the function: keep unwinding past the caller */
