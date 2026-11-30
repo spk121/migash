@@ -6,9 +6,8 @@
 #         process that writes too much, and invalid operands.
 #
 # Notes:
-#   - This shell does not remember utility locations, so "hash" reports an
-#     empty table; POSIX leaves the report format unspecified and the test
-#     only checks statuses and that known utilities are accepted.
+#   - POSIX leaves the format of the hash report unspecified; the test only
+#     checks that a remembered utility is listed and that -r empties the list.
 #   - ulimit changes are made in subshells so that the test is unaffected.
 #   - Expected values were checked against dash and bash --posix.
 
@@ -56,6 +55,15 @@ fi
 
 result=$(hash ls nosuch_utility_zz 2>/dev/null; printf 'st=%s' "$?")
 assert_eq "st=1" "$result" "one unknown utility among several makes hash fail with 1"
+
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'hash -r; hash ls; hash' 2>/dev/null)
+case $result in */ls*) r=yes ;; *) r=no ;; esac
+assert_eq "yes" "$r" "hash lists a utility it was given"
+result=$($SH -c 'hash ls; hash -r; hash' 2>/dev/null)
+assert_eq "" "$result" "hash -r empties the list"
+result=$($SH -c 'hash -r; hash echo; hash' 2>/dev/null)
+assert_eq "" "$result" "a built-in is not added to the list"
 
 # -----------------------------
 # 2. ulimit -f

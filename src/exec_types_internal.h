@@ -236,6 +236,10 @@ struct miga_exec_t
     int getopts_optind;
     int getopts_charpos;
 
+    /* hash: the utilities whose locations are remembered (created on first
+     * use); each is looked up in the current PATH when reported */
+    strlist_t *hashed_names;
+
     /* ─── Frame stack ─────────────────────────────────────────────────── */
 
     bool top_frame_initialized;

@@ -2030,12 +2030,12 @@ int builtin_type(miga_frame_t *frame, const strlist_t *args)
  *   hash [utility...]
  *   hash -r
  *
- * This shell searches PATH on every invocation and keeps no table of
- * remembered locations, so the table hash reports is always empty and -r has
- * nothing to forget. Operands are still looked up, as POSIX requires: a
- * utility that is not found is a diagnosed error (status 1); built-ins and
- * functions are accepted silently (POSIX says they are not reported). In an
- * interactive shell a bare "hash" explains why nothing is listed.
+ * hash adds each utility operand found through PATH to the list of remembered
+ * locations (built-ins and functions are not remembered: POSIX says they are
+ * not reported), reports the list when given no operands, and empties it
+ * with -r. The shell still searches PATH for every command, so a location is
+ * looked up again when it is reported and always reflects the current PATH.
+ * A utility that is not found is a diagnosed error (status 1).
  * ============================================================================
  */
 int builtin_hash(miga_frame_t *frame, const strlist_t *args)
@@ -2073,19 +2073,35 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
         first = i + 1;
     }
 
+    miga_exec_t *ex = frame->executor;
+    if (forget && ex->hashed_names)
+        strlist_destroy(&ex->hashed_names);
+
     if (first >= argc)
     {
-        /* Nothing is remembered, so there is nothing to list or to forget */
-        if (!forget && frame->executor && frame->executor->is_interactive)
-            fprintf(stderr, "hash: this shell does not remember utility locations; "
-                            "PATH is searched for every command\n");
+        /* Report the remembered locations (none after -r) */
+        if (!forget && ex->hashed_names)
+        {
+            FILE *out = builtin_stdout(frame);
+            for (int i = 0; i < strlist_size(ex->hashed_names); i++)
+            {
+                string_t *path = command_search_path(
+                    frame, string_cstr(strlist_at(ex->hashed_names, i)), false);
+                if (path)
+                {
+                    fprintf(out, "%s\n", string_cstr(path));
+                    string_destroy(&path);
+                }
+            }
+        }
         return 0;
     }
 
     int status = 0;
     for (int i = first; i < argc; i++)
     {
-        const char *name = string_cstr(strlist_at(args, i));
+        const string_t *name_str = strlist_at(args, i);
+        const char *name = string_cstr(name_str);
         string_t *detail = NULL;
         command_kind_t kind = command_classify(frame, name, false, &detail);
         if (detail)
@@ -2094,6 +2110,17 @@ int builtin_hash(miga_frame_t *frame, const strlist_t *args)
         {
             fprintf(stderr, "hash: %s: not found\n", name);
             status = 1;
+        }
+        else if (kind == CMD_KIND_FILE)
+        {
+            if (!ex->hashed_names)
+                ex->hashed_names = strlist_create();
+            bool known = false;
+            for (int j = 0; j < strlist_size(ex->hashed_names); j++)
+                if (string_eq(strlist_at(ex->hashed_names, j), name_str))
+                    known = true;
+            if (!known)
+                strlist_push_back(ex->hashed_names, name_str);
         }
     }
     return status;

@@ -168,6 +168,8 @@ void exec_destroy(miga_exec_t **executor_ptr)
 
     if (e->last_argument)
         string_destroy(&e->last_argument);
+    if (e->hashed_names)
+        strlist_destroy(&e->hashed_names);
 
     /* If no frames were created, these may still be owned by the executor. */
     if (e->variables)
