@@ -292,7 +292,9 @@ miga_var_status_t frame_set_variable(miga_frame_t *frame, const string_t *name,
         return MIGA_VAR_STATUS_OK;
     }
 
-    bool exported = exists ? view.exported : false;
+    /* An exported variable stays exported; with set -a every assigned
+     * variable is exported */
+    bool exported = (exists && view.exported) || (frame->opt_flags && frame->opt_flags->allexport);
     bool read_only = exists ? view.read_only : false;
 
     var_store_error_t internal_result = variable_store_add(vars, name, value, exported, read_only);
@@ -350,7 +352,9 @@ miga_var_status_t frame_set_persistent_variable(miga_frame_t *frame, const strin
         return MIGA_VAR_STATUS_OK;
     }
 
-    bool exported = exists ? view.exported : false;
+    /* An exported variable stays exported; with set -a every assigned
+     * variable is exported */
+    bool exported = (exists && view.exported) || (frame->opt_flags && frame->opt_flags->allexport);
     bool read_only = exists ? view.read_only : false;
 
     var_store_error_t internal_result = variable_store_add(vars, name, value, exported, read_only);

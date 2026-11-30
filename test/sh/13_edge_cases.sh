@@ -241,4 +241,29 @@ assert_eq "fail" "$result" "an expansion error in a subshell"
 result=$($SH -c 'readonly r=1; (r=2)' 2>&1 >/dev/null)
 assert_eq "nonempty" "${result:+nonempty}" "the error in a subshell is reported"
 
+
+# -----------------------------
+# Assigning an exported variable keeps it exported
+# -----------------------------
+result=$(MG_IMPORTED=a $SH -c 'MG_IMPORTED=b; sh -c "echo \$MG_IMPORTED"')
+assert_eq "b" "$result" "an imported variable stays in the environment after assignment"
+result=$($SH -c 'export MG_E=1; MG_E=2; sh -c "echo \$MG_E"')
+assert_eq "2" "$result" "an exported variable stays exported after assignment"
+result=$($SH -c 'export MG_E=1; read MG_E <<X
+r
+X
+sh -c "echo \$MG_E"')
+assert_eq "r" "$result" "read keeps a variable exported"
+result=$($SH -c 'export MG_E=1; for MG_E in f; do :; done; sh -c "echo \$MG_E"')
+assert_eq "f" "$result" "a for loop keeps its variable exported"
+result=$($SH -c 'export MG_E=1; MG_E=9 :; sh -c "echo \$MG_E"')
+assert_eq "9" "$result" "a prefix assignment to a special builtin keeps it exported"
+mgdir="$TMPDIR/migash_path_$$"
+mkdir -p "$mgdir"
+printf '#!/bin/sh\necho found\n' > "$mgdir/mg_path_cmd"
+chmod +x "$mgdir/mg_path_cmd"
+result=$($SH -c "PATH=$mgdir:\$PATH; mg_path_cmd" 2>&1)
+assert_eq "found" "$result" "a command is found in a directory added to PATH"
+rm -rf "$mgdir"
+
 finish_tests

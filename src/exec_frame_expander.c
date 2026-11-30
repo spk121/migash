@@ -305,11 +305,7 @@ static void set_parameter_value(miga_frame_t *frame, const string_t *name, const
     if (!frame || !name || !value)
         return;
 
-    variable_store_t *vars = exec_frame_get_variables(frame);
-    if (vars)
-    {
-        variable_store_add_cstr(vars, string_cstr(name), string_cstr(value), false, false);
-    }
+    frame_set_variable(frame, name, value);
 }
 
 /**

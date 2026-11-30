@@ -281,9 +281,10 @@ static miga_exec_status_t apply_prefix_assignments(miga_frame_t *frame, variable
     {
         const token_t *tok = token_list_get(assignments, i);
         string_t *value = expand_assignment_value(frame, tok);
+        bool export_it = (frame->opt_flags && frame->opt_flags->allexport) ||
+                         variable_store_is_exported(frame->variables, tok->assignment_name);
         var_store_error_t err =
-            variable_store_add(frame->variables, tok->assignment_name, value,
-                               frame->opt_flags && frame->opt_flags->allexport, false);
+            variable_store_add(frame->variables, tok->assignment_name, value, export_it, false);
 
         if (err != VAR_STORE_ERROR_NONE)
         {
@@ -293,7 +294,7 @@ static miga_exec_status_t apply_prefix_assignments(miga_frame_t *frame, variable
         }
         /* If we get here, the variable name and value must have been valid, so no need
          * for error checking */
-        variable_store_add(main_store, tok->assignment_name, value, false, false);
+        variable_store_add(main_store, tok->assignment_name, value, export_it, false);
         string_destroy(&value);
     }
 
@@ -504,8 +505,10 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
                     strlist_move_push_back(traced, &t);
                 }
 
-                /* set -a: assigned variables are exported */
-                bool export_it = frame->opt_flags && frame->opt_flags->allexport;
+                /* An exported variable stays exported; with set -a every
+                 * assigned variable is exported */
+                bool export_it = (frame->opt_flags && frame->opt_flags->allexport) ||
+                                 variable_store_is_exported(frame->variables, tok->assignment_name);
                 var_store_error_t err =
                     variable_store_add(frame->variables, tok->assignment_name, value, export_it, false);
                 string_destroy(&value);

@@ -1377,15 +1377,9 @@ void exec_frame_set_variable(miga_frame_t *frame, const string_t *name, const st
     if (!frame || !name || !value)
         return;
 
-    /* Set in local store if present, otherwise in global store */
-    if (frame->local_variables)
-    {
-        variable_store_add(frame->local_variables, name, value, false, false);
-    }
-    else if (frame->variables)
-    {
-        variable_store_add(frame->variables, name, value, false, false);
-    }
+    /* Set in local store if present, otherwise in global store, keeping the
+     * variable's export and readonly attributes */
+    frame_set_variable(frame, name, value);
 }
 
 int exec_frame_declare_local(miga_frame_t *frame, const string_t *name, const string_t *value)
@@ -2281,7 +2275,7 @@ exec_frame_execute_result_t exec_frame_execute_iteration_loop(miga_frame_t *fram
         const string_t *word = strlist_at(params->iteration_words, i);
 
         // Set loop variable
-        variable_store_add(frame->variables, params->loop_var_name, word, false, false);
+        frame_set_variable(frame, params->loop_var_name, word);
 
         // Execute body
         exec_frame_execute_result_t body_result;

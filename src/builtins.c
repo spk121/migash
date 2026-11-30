@@ -1479,7 +1479,8 @@ static int read_assign_fields(miga_frame_t *frame, const strlist_t *args, int fi
             pos = len;
         }
 
-        var_store_error_t err = variable_store_add(frame->variables, name, value, allexport, false);
+        bool export_it = allexport || variable_store_is_exported(frame->variables, name);
+        var_store_error_t err = variable_store_add(frame->variables, name, value, export_it, false);
         string_destroy(&value);
         if (err == VAR_STORE_ERROR_READ_ONLY)
         {
