@@ -26,6 +26,7 @@
 #include <signal.h>
 #include <fnmatch.h>
 #include <limits.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1512,10 +1513,71 @@ static bool take_pending_expansion_error(miga_frame_t *frame, exec_frame_execute
     return true;
 }
 
+/* How much of the C stack the shell may use for nested commands. Well short
+ * of the whole stack, which leaves room for the C library and for signal
+ * handling below the deepest command. */
+static size_t stack_budget(void)
+{
+    size_t limit = (size_t)1 << 20; /* the usual 1 MiB main-thread default on Windows */
+#ifdef MIGA_POSIX_API
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY)
+        limit = (size_t)rl.rlim_cur;
+    else
+        limit = (size_t)8 << 20;
+    if (limit > ((size_t)256 << 20))
+        limit = (size_t)256 << 20;
+#endif
+    return limit / 4 * 3;
+}
+
+static exec_frame_execute_result_t exec_frame_execute_dispatch_impl(miga_frame_t *frame,
+                                                                  const ast_node_t *node);
+
 exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, const ast_node_t *node)
 {
     Expects_not_null(frame);
     Expects_not_null(node);
+    miga_exec_t *executor = frame->executor;
+    if (!executor)
+        return exec_frame_execute_dispatch_impl(frame, node);
+
+    /* Stop runaway recursion with an error instead of a crash. (The frame
+     * address, where the compiler offers it, is on the real stack even when
+     * a sanitizer moves locals elsewhere.) */
+#if defined(__GNUC__) || defined(__clang__)
+    const char *here = (const char *)__builtin_frame_address(0);
+#else
+    char here_local;
+    const char *here = &here_local;
+#endif
+    if (executor->dispatch_depth == 0)
+    {
+        executor->stack_base = here;
+        if (executor->stack_limit == 0)
+            executor->stack_limit = stack_budget();
+    }
+    size_t used = (size_t)(executor->stack_base > here ? executor->stack_base - here
+                                                       : here - executor->stack_base);
+    if (used > executor->stack_limit)
+    {
+        exec_set_error_printf(executor, "nesting too deep (a function or eval that never ends?)");
+        return (exec_frame_execute_result_t){.status = MIGA_EXEC_STATUS_ERROR,
+                                             .has_exit_status = true,
+                                             .exit_status = 2,
+                                             .flow = MIGA_FRAME_FLOW_NORMAL,
+                                             .flow_depth = 0};
+    }
+
+    executor->dispatch_depth++;
+    exec_frame_execute_result_t result = exec_frame_execute_dispatch_impl(frame, node);
+    executor->dispatch_depth--;
+    return result;
+}
+
+static exec_frame_execute_result_t exec_frame_execute_dispatch_impl(miga_frame_t *frame,
+                                                                  const ast_node_t *node)
+{
     exec_frame_execute_result_t result = {
         .status = MIGA_EXEC_STATUS_OK, .has_exit_status = false, .exit_status = 0};
 

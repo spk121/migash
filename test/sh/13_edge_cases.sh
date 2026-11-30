@@ -485,4 +485,13 @@ result=$($SH -c 'f() { echo ${x?unset}; echo no; }; f; echo after' 2>/dev/null; 
 case $result in st=0|*no*|*after*) r="$result" ;; *) r=ok ;; esac
 assert_eq "ok" "$r" "an expansion error in a function body is not ignored"
 
+# A function (or eval) that calls itself without end is stopped with an error
+# before it overflows the stack (dash has a similar limit; bash crashes)
+for c in 'f() { f; }; f' 'f() { eval f; }; f'; do
+    $SH -c "$c" >/dev/null 2>&1
+    st=$?
+    case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
+    assert_eq "ok" "$r" "endless recursion fails without crashing ($c)"
+done
+
 finish_tests

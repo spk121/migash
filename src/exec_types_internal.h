@@ -261,6 +261,15 @@ struct miga_exec_t
     int trap_depth;
     int trap_entry_status;
 
+    /* Runaway recursion (a function or eval that calls itself without end)
+     * is stopped before it overflows the C stack: dispatch_depth counts the
+     * nested calls of exec_frame_execute_dispatch(), stack_base is the
+     * address of a local of the outermost one, and stack_limit is how far
+     * the stack may grow from there (0 until it is computed). */
+    int dispatch_depth;
+    const char *stack_base;
+    size_t stack_limit;
+
     /* ─── Frame stack ─────────────────────────────────────────────────── */
 
     bool top_frame_initialized;
