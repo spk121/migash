@@ -13,8 +13,10 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Configurations
 
-- **UCRT and ISO C** are much less tested than POSIX: the shell conformance
-  scripts and the interactive tests run only in the POSIX configuration.
+- **UCRT and ISO C** are less tested than POSIX. Every configuration runs the
+  unit tests and a smoke test of the shell language (`test/portable/`), but
+  the conformance scripts (`test/sh/`, which need command substitution and
+  pipelines) and the interactive tests run only in the POSIX configuration.
 - **ISO C limits, by design:** no pipelines, no `cd`, no captured command
   substitution; external commands run through `system()`, so they never see
   shell redirections, functions or exported variables, and `<&-` cannot

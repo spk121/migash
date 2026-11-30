@@ -38,6 +38,9 @@ jobs:
       - name: Check the version
         run: build/Debug_${{ matrix.api_type }}/bin/migash --version
 
+      - name: Run the portable smoke test
+        run: sh test/portable/run.sh "$PWD/build/Debug_${{ matrix.api_type }}/bin/migash"
+
       - name: Run shell tests
         if: matrix.api_type == 'POSIX'
         run: sh test/sh/run_tests.sh "$PWD/build/Debug_POSIX/bin/migash" </dev/null

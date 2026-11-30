@@ -13,6 +13,7 @@ EXTRA_DIST = LICENSE NEWS.md migash.pc.in packaging/migash.spec.in \
     test/sh/expected_failures.txt test/interactive/ptyshell.py \
     test/interactive/sigint_pty.py test/interactive/prompt_pty.py \
     test/interactive/jobs_pty.py \
+    test/portable/basic.sh test/portable/basic.expected test/portable/compare.cmake \
     $(wildcard $(srcdir)/test/sh/[0-9]*.sh)
 
 # ---------------------------------------------------------------------------
@@ -181,6 +182,9 @@ test_embed_builtins_ctest_LDADD = libctest.la src/libmigash.la
 # The unit tests print TAP ("ok" / "not ok") and exit non-zero on failure.
 # The POSIX conformance scripts run under the freshly built shell.
 TESTS = $(check_PROGRAMS)
+# The smoke test that every configuration can run
+TESTS += test/portable/run.sh
+EXTRA_DIST += test/portable/run.sh
 if POSIX_API
 TESTS += test/sh/run_tests.sh
 endif

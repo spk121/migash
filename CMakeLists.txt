@@ -530,6 +530,17 @@ set_tests_properties(migash_help PROPERTIES
     PASS_REGULAR_EXPRESSION "^Usage: "
     TIMEOUT 60)
 
+# A smoke test of the shell language that every configuration can run (the
+# conformance scripts in test/sh/ need command substitution and pipelines,
+# so they run only in the POSIX configuration)
+add_test(NAME portable_basic
+    COMMAND ${CMAKE_COMMAND}
+        -DSHELL=$<TARGET_FILE:migash>
+        -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/test/portable/basic.sh
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/test/portable/basic.expected
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/portable/compare.cmake)
+set_tests_properties(portable_basic PROPERTIES TIMEOUT 60)
+
 # Embedding tests: host programs that use only the public header and link
 # against the library, as a program embedding libmigash would.
 set(MIGASH_EMBED_TEST_SOURCES

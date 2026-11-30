@@ -212,6 +212,11 @@ cd build-debug/test
 - **Shell conformance scripts** (`test/sh/`) run under the built `migash`
   (`sh test/sh/run_tests.sh path/to/migash`), as do the interactive tests in
   `test/interactive/`, which drive the shell through a pseudo-terminal.
+  They need the POSIX configuration.
+- **The portable smoke test** (`test/portable/basic.sh`, with its expected
+  output in `basic.expected`) uses only what every configuration supports, so it
+  runs under the UCRT and ISO C builds too (`sh test/portable/run.sh
+  path/to/migash`).
 
 ## Common Workflows
 
