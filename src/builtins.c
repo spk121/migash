@@ -4088,24 +4088,31 @@ static const char *kill_signal_number_to_name(int signum)
 }
 
 /**
- * Print list of signal names.
+ * Print the list of signal names, in signal-number order. A signal with
+ * several names (an alias in the table) is listed once, by its first name.
  */
 static void kill_list_signals(FILE *out)
 {
-    int col = 0;
+    int max = 0;
     for (const kill_signal_map_t *p = kill_signal_table; p->name != NULL; p++)
     {
-        /* Only print short names (without SIG prefix) */
-        if (strncmp(p->name, "SIG", 3) != 0)
-        {
-            fprintf(out, "%2d) %-10s", p->number, p->name);
-            col++;
-            if (col >= 5)
-            {
-                fprintf(out, "\n");
-                col = 0;
-            }
-        }
+        if (p->number > max)
+            max = p->number;
+    }
+
+    int col = 0;
+    for (int signum = 1; signum <= max; signum++)
+    {
+        const char *name = kill_signal_number_to_name(signum);
+        if (name == NULL)
+            continue;
+        if (col > 0)
+            fputs(col % 5 == 0 ? "\n" : "  ", out);
+        if (col % 5 == 4)
+            fprintf(out, "%2d) %s", signum, name);
+        else
+            fprintf(out, "%2d) %-8s", signum, name);
+        col++;
     }
     if (col > 0)
     {

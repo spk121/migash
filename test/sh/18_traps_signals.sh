@@ -248,6 +248,17 @@ for n in 999 128 4294967311; do
     assert_eq "ok" "$r" "kill -l $n fails without output"
 done
 
+# kill -l lists the signals in order of their numbers
+result=$($SH -c 'prev=0
+for w in $(kill -l); do
+    case $w in *")") continue ;; esac
+    n=$(kill -l "$w" 2>/dev/null) || continue
+    [ "$n" -gt "$prev" ] || { echo "$w ($n) after $prev"; exit; }
+    prev=$n
+done
+echo sorted' 2>&1)
+assert_eq "sorted" "$result" "kill -l lists signals in numeric order"
+
 # A trapped signal that arrives while a pipeline or subshell runs has its
 # action run as soon as that command completes, before the next command
 for c in 'kill -USR1 $$ | cat; echo after' '(kill -USR1 $$); echo after' \

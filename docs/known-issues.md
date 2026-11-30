@@ -6,9 +6,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Conformance
 
-- **`kill -l` order.** The list is printed in the order of the signal table,
-  not by number (`6) ABRT  8) FPE  9) KILL  7) BUS`, and `31) SYS` before
-  `13) PIPE`).
 - **`case` fall-through.** `;&`, added by POSIX.1-2024, is a syntax error (as
   in dash).
 - **`--help`.** `migash --help` is an unrecognized option; `--version` works.
