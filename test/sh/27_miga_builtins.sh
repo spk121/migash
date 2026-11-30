@@ -60,4 +60,21 @@ v=old
 miga_printfvar v '%z' 1 2>/dev/null
 assert_eq "1 old" "$? $v" "miga_printfvar assigns nothing for an invalid format"
 
+# -----------------------------
+# 4. miga_cat copies a file exactly and reports errors
+# -----------------------------
+TW="${TMPDIR:-/tmp}/miga_test_$$"
+mkdir -p "$TW"
+printf 'a\0b\nlast line without newline' > "$TW/f"
+miga_cat "$TW/f" > "$TW/copy"
+cmp -s "$TW/f" "$TW/copy"
+assert_eq "0" "$?" "miga_cat copies NUL bytes and a final partial line"
+miga_cat "$TW" >/dev/null 2>&1
+assert_eq "1" "$?" "miga_cat fails for a directory"
+miga_cat "$TW/nosuch" 2>/dev/null
+assert_eq "1" "$?" "miga_cat fails for a missing file"
+result=$($SH -c "miga_cat '$TW/f' >&-; echo \"st=\$?\"" 2>/dev/null)
+assert_eq "st=1" "$result" "miga_cat fails when standard output is closed"
+rm -rf "$TW"
+
 finish_tests

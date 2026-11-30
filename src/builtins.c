@@ -7369,7 +7369,7 @@ int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
 }
 
 /* ==========================================================================
- * miga_cat - Print contents of a file line by line
+ * miga_cat - Copy the contents of a file to standard output
  * Usage: miga_cat filename
  * ==========================================================================
  */
@@ -7377,7 +7377,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
     Expects_not_null(args);
-
+    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
 
     int argc = strlist_size(args);
     if (argc != 2)
@@ -7386,8 +7386,7 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    const string_t *filename_arg = strlist_at(args, 1);
-    const char *filename = string_cstr(filename_arg);
+    const char *filename = string_cstr(strlist_at(args, 1));
 
     FILE *fp = fopen(filename, "r");
     if (!fp)
@@ -7396,13 +7395,27 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
         return 1;
     }
 
+    /* Copy bytes, not lines, so that NUL bytes and long lines survive */
+    int status = 0;
     char buf[4096];
-    while (fgets(buf, sizeof(buf), fp))
+    size_t n;
+    errno = 0;
+    while ((n = fread(buf, 1, sizeof buf, fp)) > 0)
     {
-        fputs(buf, stdout);
+        if (fwrite(buf, 1, n, out) != n)
+            break;
+    }
+    if (ferror(fp))
+    {
+        fprintf(stderr, "miga_cat: %s: read error: %s\n", filename,
+                strerror(errno ? errno : EIO));
+        status = 1;
     }
     fclose(fp);
-    return 0;
+
+    if (builtin_finish_output(out, "miga_cat"))
+        status = 1;
+    return status;
 }
 
 /* ============================================================================
