@@ -29,6 +29,25 @@ This gives you:
 - ✅ Optimized (`-O2`)
 - ✅ No debug info
 
+### Autotools (release tarballs and installing)
+
+A release tarball builds with the usual GNU steps; installing is done this
+way (the CMake build has no install rules):
+
+```bash
+./configure                          # --enable-configuration={posix,ucrt,iso_c}
+make
+make check                           # unit tests, embedding test, shell tests
+make install                         # migash, libmigash, headers, migash.pc
+```
+
+From a git checkout, run `autoreconf -fi` first. `make distcheck` builds the
+tarball and checks that it builds, tests and installs cleanly.
+
+A program embedding libmigash builds against the installed library with
+`pkg-config --cflags --libs migash` (see
+[embedding-builtins.md](embedding-builtins.md)).
+
 ### Portability Testing (ISO C)
 ```bash
 cmake -B build-iso -DAPI_TYPE=ISO_C -DCMAKE_BUILD_TYPE=Debug

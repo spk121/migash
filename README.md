@@ -58,9 +58,23 @@ environment.
 
 ## `libmigash` Shell Library
 
-This library may be linked into other applications. It offers a C API
-through which one may supply builtin commands, provide input, and
-receive the resulting output. If you can furnish a `FILE *` interface,
-you may employ it interactively—either by crafting your own REPL loop
-or by relying upon the one included within `libmigash`.
+This library may be linked into other applications. Through its C API
+one may write builtin commands in C—adding new ones, and overriding,
+wrapping or disabling the regular builtins of migash—and then launch
+the shell, which reads its input and writes its output just as migash
+does. In this way a program becomes a customised migash, with the same
+command line, scripts and interactive sessions. See
+[Embedding migash: builtins written in C](docs/embedding-builtins.md)
+and the example in `examples/embed/myshell.c`.
+
+A C API for supplying input and gathering the resulting output by
+function call, for those who would build their own REPL or use the
+shell as an extension language, is planned but not yet designed.
+
+## Building
+
+Both CMake and the GNU Autotools are supported; the
+[build guide](docs/build_guide.md) describes each, and the
+[documentation index](docs/index.md) describes the shell language as
+migash implements it.
 
