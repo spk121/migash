@@ -49,6 +49,7 @@ lexer_t *lexer_create(void)
     lx->heredoc_queue.capacity = LEXER_INITIAL_HEREDOC_CAPACITY;
     lx->heredoc_queue.size = 0;
     lx->reading_heredoc = false;
+    lx->need_more_input = false;
     lx->heredoc_index = 0;
     lx->cmd_subst_text = NULL;
     lx->arith_text = NULL;
@@ -80,6 +81,7 @@ void lexer_reset(lexer_t *lx)
     if (lx->arith_text)
         string_destroy(&lx->arith_text);
     lx->cmd_subst_depth = 0;
+    lx->need_more_input = false;
     lx->line_no = 1;
     lx->col_no = 1;
     lx->tok_start_line = 1;
@@ -1043,8 +1045,9 @@ lex_status_t lexer_process_one_token(lexer_t *lx)
             // At the end of the input the lexer really needs more input: a
             // line that ends in backslash-newline continues on the next one
             // even when it already produced tokens ("echo back\<newline>").
-            if (lexer_at_end(lx))
+            if (lexer_at_end(lx) || lx->need_more_input)
             {
+                lx->need_more_input = false;
                 return LEX_INCOMPLETE;
             }
 

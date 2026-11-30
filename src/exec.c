@@ -1921,6 +1921,37 @@ void exec_setup_interactive_execute(miga_exec_t *executor)
     /* FIXME handle rcfile here */
 }
 
+/* End of input while the body of a here-document is being read: as dash and
+ * bash do, end the here-document there (bash also warns), so that its command
+ * still runs. Feeds the missing delimiter line(s) to the session. Returns the
+ * status of that, or MIGA_EXEC_STATUS_INCOMPLETE when no here-document was
+ * being read or the command is still incomplete (an unclosed "if"). */
+static miga_exec_status_t finish_heredoc_at_eof(miga_exec_t *executor, miga_frame_t *frame,
+                                                parse_session_t *session)
+{
+    miga_exec_status_t st = MIGA_EXEC_STATUS_INCOMPLETE;
+    bool needs_newline = false;
+    const string_t *delim;
+    for (int guard = 0;
+         guard < 64 && (delim = lexer_pending_heredoc_delimiter(session->lexer, &needs_newline));
+         guard++)
+    {
+        fprintf(stderr, "%s: warning: here-document delimited by end-of-file (wanted '%s')\n",
+                string_cstr(executor->shell_name), string_cstr(delim));
+        string_t *line = string_create();
+        if (needs_newline)
+            string_append_char(line, '\n');
+        string_append(line, delim);
+        string_append_char(line, '\n');
+        st = exec_frame_string_core(frame, string_cstr(line), session);
+        string_destroy(&line);
+        if (st != MIGA_EXEC_STATUS_INCOMPLETE)
+            break;
+    }
+    return st;
+}
+
+
 /* ============================================================================
  * Stream Execution Core
  * ============================================================================ */
@@ -2002,7 +2033,17 @@ miga_exec_status_t exec_execute_stream_repl(miga_exec_t *executor, FILE *fp, boo
         }
 
         /* ---- 3. EOF handling (a read error ends the stream the same way) ---- */
-        if (feof(fp) || ferror(fp))
+        miga_exec_status_t heredoc_st = MIGA_EXEC_STATUS_INCOMPLETE;
+        if ((feof(fp) || ferror(fp)) && (need_continuation || line_status == MIGA_EXEC_STATUS_INCOMPLETE))
+            heredoc_st = finish_heredoc_at_eof(executor, executor->current_frame, session);
+        if (heredoc_st != MIGA_EXEC_STATUS_INCOMPLETE)
+        {
+            /* the command a here-document ended by end of file belongs to is
+             * complete now: handle it like any other line; the next read
+             * finds the end of file again */
+            line_status = heredoc_st;
+        }
+        else if (feof(fp) || ferror(fp))
         {
             if (need_continuation)
             {
@@ -2313,6 +2354,12 @@ miga_exec_result_t exec_execute_command_string(miga_exec_t *executor, const char
      * Feed the entire command string to the core execution engine.
      * ------------------------------------------------------------------ */
     miga_exec_status_t str_status = exec_frame_string_core(frame, command, session);
+    if (str_status == MIGA_EXEC_STATUS_INCOMPLETE)
+    {
+        miga_exec_status_t heredoc_st = finish_heredoc_at_eof(executor, frame, session);
+        if (heredoc_st != MIGA_EXEC_STATUS_INCOMPLETE)
+            str_status = heredoc_st;
+    }
 
     /* The -c string is the shell's whole input: run the EXIT trap (once). */
     if (executor->top_frame &&
@@ -2735,6 +2782,15 @@ miga_exec_status_t exec_execute_stream_with_line_editor(miga_exec_t *executor, F
         prompt = NULL;
 
         /* ---- 3. Handle line-editor status ---- */
+
+        if (le_status == LINE_EDIT_EOF && need_continuation &&
+            finish_heredoc_at_eof(executor, executor->current_frame, session) !=
+                MIGA_EXEC_STATUS_INCOMPLETE)
+        {
+            /* a here-document ended by end of file completed the command */
+            need_continuation = false;
+            continue;
+        }
 
         if (le_status == LINE_EDIT_EOF)
         {

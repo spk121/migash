@@ -591,7 +591,8 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
                                   : string_create_from(r->target.heredoc.content);
                 if (!content_str)
                 {
-                    exec_set_error_printf(executor, "Failed to process heredoc");
+                    if (!exec_get_error_cstr(executor))
+                        exec_set_error_printf(executor, "Failed to process heredoc");
                     goto cleanup_error;
                 }
             }

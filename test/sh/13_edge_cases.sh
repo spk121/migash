@@ -454,4 +454,11 @@ false
 assert_eq "1" "$(. "$dot_empty")" '$? at the start of a sourced file is the caller'"'"'s status'
 rm -f "$dot_empty"
 
+# A for loop whose variable is not a name fails with a diagnostic about the
+# name, without running the body
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'for a=b in 1; do echo body; done' 2>&1)
+case $result in *body*) r=bad ;; *"valid identifier"*|*"Bad for loop variable"*) r=ok ;; *) r="$result" ;; esac
+assert_eq "ok" "$r" "for with an invalid variable name is reported as such"
+
 finish_tests

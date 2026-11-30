@@ -210,8 +210,37 @@ typedef enum
 {
     HEREDOC_PROCESS_RESULT_NOT_HEREDOC,
     HEREDOC_PROCESS_RESULT_SUCCESS,
-    HEREDOC_PROCESS_RESULT_ERROR
+    HEREDOC_PROCESS_RESULT_ERROR,
+    HEREDOC_PROCESS_RESULT_INCOMPLETE
 } heredoc_process_result_t;
+
+/* True when the here-document delimiter word that starts at POS (after the
+ * operator) runs into a backslash-newline at the very end of the input, as in
+ * "cat <<E\<newline>": the word goes on in the next line of input, which a
+ * shell reading a line at a time has not got yet. */
+static bool heredoc_delimiter_continues(const lexer_t *lx, int pos)
+{
+    const string_t *in = lx->input;
+    int len = string_length(in);
+    int i = pos;
+    while (i < len && (string_at(in, i) == ' ' || string_at(in, i) == '\t'))
+        i++;
+    while (i < len)
+    {
+        char c = string_at(in, i);
+        if (c == '\\')
+        {
+            if (i + 1 < len && string_at(in, i + 1) == '\n' && i + 2 >= len)
+                return true;
+            i += 2;
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '\n' || lexer_is_metachar(c) || c == '&' || c == ';')
+            return false;
+        i++;
+    }
+    return false;
+}
 
 static heredoc_process_result_t try_process_heredoc(lexer_t *lx)
 {
@@ -238,6 +267,10 @@ static heredoc_process_result_t try_process_heredoc(lexer_t *lx)
     /* Now check for the heredoc operator itself (simple case or after the consumed digits) */
     if (!lexer_input_starts_with(lx, "<<"))
         return HEREDOC_PROCESS_RESULT_NOT_HEREDOC;
+
+    /* The whole delimiter word is needed before anything is consumed */
+    if (heredoc_delimiter_continues(lx, lx->pos + (lexer_peek_ahead(lx, 2) == '-' ? 3 : 2)))
+        return HEREDOC_PROCESS_RESULT_INCOMPLETE;
 
     lexer_advance_n_chars(lx, 2); // consume <<
 
@@ -352,6 +385,11 @@ lex_status_t lexer_process_one_normal_token(lexer_t *lx)
             continue;
         else if (result == HEREDOC_PROCESS_RESULT_ERROR)
             return LEX_ERROR;
+        else if (result == HEREDOC_PROCESS_RESULT_INCOMPLETE)
+        {
+            lx->need_more_input = true;
+            return LEX_INCOMPLETE;
+        }
         // else fall through
 
         // Normal operators

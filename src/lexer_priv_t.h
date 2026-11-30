@@ -150,6 +150,7 @@ struct lexer_t
     heredoc_queue_t heredoc_queue; // pending heredocs to read
     int heredoc_index;             // which heredoc we're currently reading
     bool reading_heredoc;          // true when reading heredoc body
+    bool need_more_input;          // the current token cannot be finished before more input arrives
 
     /* Character escape state */
     bool escaped; // next char is escaped by backslash

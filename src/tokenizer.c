@@ -405,6 +405,11 @@ void tokenizer_update_command_position(tokenizer_t *tok, const token_t *token)
         tok->in_cmd_prefix = true;
         break;
 
+    case TOKEN_END_OF_HEREDOC:
+        /* Marks where a here-document body ended; it follows the newline
+         * that ended the line, and the next line still starts a command */
+        break;
+
     default:
         // After a word or other token, we're no longer at command position
         // (unless the alias ends with a blank, which is handled separately)
@@ -887,7 +892,10 @@ tok_status_t tokenizer_process(tokenizer_t *tok, token_list_t *input_tokens, tok
     tok->input_pos = 0;
     tok->alias_next_pos = -1;
     tok->output_tokens = output_tokens;
-    tok->at_command_position = true;
+    /* at_command_position carries over from the previous call: the input
+     * normally ends with a newline (which puts the tokenizer back at command
+     * position), but a line can arrive in pieces, e.g. the words after
+     * "cat <<EOF;" only once the here-document body has been read */
     tokenizer_clear_expanded_aliases(tok);
     tokenizer_clear_error(tok);
 
@@ -902,6 +910,8 @@ tok_status_t tokenizer_process(tokenizer_t *tok, token_list_t *input_tokens, tok
              * and are owned there now; drop them from the input list so that
              * the caller's destroy of the input does not free them twice. The
              * token that failed and the ones after it stay with the input. */
+            if (status == TOK_ERROR)
+                tok->at_command_position = true; /* the next input starts afresh */
             int moved = tok->input_pos;
             int remaining = token_list_size(input_tokens) - moved;
             for (int i = 0; i < remaining; i++)

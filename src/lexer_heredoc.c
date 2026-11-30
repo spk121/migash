@@ -95,6 +95,27 @@ static bool lexer_check_heredoc_delimiter(lexer_t *lx, const string_t *delim, bo
     return false;
 }
 
+/* True when the body read so far (DONE followed by MORE) ends with a newline
+ * escaped by a backslash: with an unquoted delimiter that joins the next line
+ * to it, so the next line is not a line of its own and cannot be the
+ * delimiter (POSIX 2.7.4, as in dash and bash). */
+static bool heredoc_ends_in_continuation(const string_t *done, const string_t *more)
+{
+    int n_more = string_length(more);
+    int n_done = done ? string_length(done) : 0;
+    int total = n_done + n_more;
+    if (total == 0)
+        return false;
+#define HD_AT(k) ((k) >= n_done ? string_at(more, (k) - n_done) : string_at(done, (k)))
+    if (HD_AT(total - 1) != '\n')
+        return false;
+    int backslashes = 0;
+    for (int k = total - 2; k >= 0 && HD_AT(k) == '\\'; k--)
+        backslashes++;
+#undef HD_AT
+    return (backslashes % 2) == 1;
+}
+
 lex_status_t lexer_process_heredoc_body(lexer_t *lx)
 {
     Expects_not_null(lx);
@@ -120,8 +141,12 @@ lex_status_t lexer_process_heredoc_body(lexer_t *lx)
 
     while (!lexer_at_end(lx))
     {
-        /* Only a whole line can be the delimiter */
+        /* Only a whole line can be the delimiter; with an unquoted delimiter
+         * a line continued by backslash-newline goes on into the next one */
         bool at_line_start = lx->pos == 0 || string_at(lx->input, lx->pos - 1) == '\n';
+        if (at_line_start && !quoted &&
+            heredoc_ends_in_continuation(lx->current_token->heredoc_content, content))
+            at_line_start = false;
 
         /* Skip leading tabs if <<- */
         if (strip_tabs && at_line_start)
@@ -192,4 +217,23 @@ lex_status_t lexer_process_heredoc_body(lexer_t *lx)
     string_append(lx->current_token->heredoc_content, content);
     string_destroy(&content);
     return LEX_INCOMPLETE;
+}
+
+const string_t *lexer_pending_heredoc_delimiter(const lexer_t *lx, bool *needs_newline)
+{
+    Expects_not_null(lx);
+    Expects_not_null(needs_newline);
+    *needs_newline = false;
+    if (!lx->reading_heredoc || lx->heredoc_index >= lx->heredoc_queue.size)
+        return NULL;
+    const heredoc_entry_t *entry = &lx->heredoc_queue.entries[lx->heredoc_index];
+    const string_t *content = lx->current_token ? lx->current_token->heredoc_content : NULL;
+    if (content && string_length(content) > 0)
+    {
+        /* The delimiter must be a line of its own: not glued to a last line
+         * without a newline, nor joined to one continued by backslash */
+        *needs_newline = string_at(content, string_length(content) - 1) != '\n' ||
+                         (!entry->delimiter_quoted && heredoc_ends_in_continuation(NULL, content));
+    }
+    return entry->delimiter;
 }
