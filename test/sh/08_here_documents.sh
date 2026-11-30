@@ -186,4 +186,24 @@ EOF
 )
 assert_eq "child" "$result" "here-document on fd 3 passed to a child process"
 
+# Words after a here-document operator on the same line are tokenized as
+# usual even when the shell reads its input a line at a time (a script file):
+# "a=$x" after the command name is an argument, not an assignment
+SH="${TEST_SHELL:-sh}"
+HD_SCRIPT="${TMPDIR:-/tmp}/hd_line_$$.sh"
+printf '%s\n' 'x=1' 'cat <<EOF; echo a=$x st=$?' 'body' 'EOF' > "$HD_SCRIPT"
+result=$($SH "$HD_SCRIPT" 2>&1)
+assert_eq "body
+a=1 st=0" "$result" "an assignment-like argument after a here-document on the same line"
+# A here-document on its own line inside a compound command, closed on the
+# next line (read from a script file and from -c)
+printf '%s\n' 'f() {' 'cat <<EOF' 'fn body' 'EOF' '}' 'f' 'if true; then' 'cat <<EOF' 'if body' 'EOF' 'fi' > "$HD_SCRIPT"
+result=$($SH "$HD_SCRIPT" 2>&1)
+assert_eq "fn body
+if body" "$result" "here-document as the last command of a compound command (script)"
+result=$($SH -c "$(cat "$HD_SCRIPT")" 2>&1)
+assert_eq "fn body
+if body" "$result" "here-document as the last command of a compound command (-c)"
+rm -f "$HD_SCRIPT"
+
 finish_tests
