@@ -15,6 +15,8 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <stdio.h>
 
 #include "miga/xalloc.h"
 
@@ -393,6 +395,22 @@ FILE *builtin_stderr(miga_frame_t *frame)
 #endif
     (void)frame;
     return stderr;
+}
+
+int builtin_run(miga_frame_t *frame, miga_builtin_fn_t fn, const char *name, strlist_t *args)
+{
+    int status = (*fn)(frame, args);
+
+    FILE *out = builtin_stdout(frame);
+    errno = 0;
+    if (fflush(out) != 0 || ferror(out))
+    {
+        fprintf(builtin_stderr(frame), "%s: write error: %s\n", name, strerror(errno ? errno : EIO));
+        clearerr(out);
+        if (status == 0)
+            status = 1;
+    }
+    return status;
 }
 
 /* ============================================================================

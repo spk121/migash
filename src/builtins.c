@@ -3666,8 +3666,6 @@ int builtin_cd(miga_frame_t *frame, const strlist_t *args)
 /* ============================================================================
  * pwd - Print working directory
  * ============================================================================ */
-static int builtin_finish_output(FILE *out, const char *name);
-
 int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
@@ -3745,7 +3743,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
             {
                 fprintf(out, "%s\n", string_cstr(pwd_var));
                 string_destroy(&pwd_var);
-                return builtin_finish_output(out, "pwd");
+                return 0;
             }
             string_destroy(&pwd_var);
         }
@@ -3765,7 +3763,7 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
     }
     fprintf(out, "%s\n", cwd);
     free(cwd);
-    return builtin_finish_output(out, "pwd");
+    return 0;
 #endif
 }
 
@@ -5781,19 +5779,6 @@ int builtin_ls(miga_frame_t *frame, const strlist_t *args)
 }
 #endif
 
-/* Flush a builtin's output stream and report a write error (for example
- * to a closed standard output). Returns 1 on error, 0 otherwise. */
-static int builtin_finish_output(FILE *out, const char *name)
-{
-    if (fflush(out) != 0 || ferror(out))
-    {
-        fprintf(stderr, "%s: write error: %s\n", name, strerror(errno ? errno : EIO));
-        clearerr(out);
-        return 1;
-    }
-    return 0;
-}
-
 /* ============================================================================
  * echo - Display a line of text
  * ============================================================================
@@ -5855,7 +5840,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
                         fputc('\b', out);
                         break;
                     case 'c':
-                        return builtin_finish_output(out, "echo"); /* Stop printing */
+                        return 0; /* Stop printing */
                     case 'e':
                         fputc('\033', out);
                         break; /* ESC */
@@ -5913,7 +5898,7 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
         fputc('\n', out);
     }
 
-    return builtin_finish_output(out, "echo");
+    return 0;
 }
 
 /* ============================================================================
@@ -6515,8 +6500,6 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
     printf_sink_t sink = {builtin_stdout(frame), NULL, false}; /* honours redirections */
     bool bad_format;
     int exit_status = printf_run(frame, &sink, args, fmt_index, "printf", &bad_format);
-    if (builtin_finish_output(sink.fp, "printf"))
-        exit_status = 1;
     return exit_status;
 }
 
@@ -6996,7 +6979,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
     if (!path_arg || string_empty(path_arg))
     {
         fputs(".\n", out);
-        return builtin_finish_output(out, "basename");
+        return 0;
     }
 
     /* Make a working copy */
@@ -7026,7 +7009,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
         {
             fputs("/\n", out);
             string_destroy(&work);
-            return builtin_finish_output(out, "basename");
+            return 0;
         }
     }
 
@@ -7081,7 +7064,7 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
 
     string_destroy(&base);
     string_destroy(&work);
-    return builtin_finish_output(out, "basename");
+    return 0;
 }
 
 /* ============================================================================
@@ -7228,7 +7211,7 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     string_t *dir = path_dirname(path_arg);
     fprintf(out, "%s\n", string_cstr(dir));
     string_destroy(&dir);
-    return builtin_finish_output(out, "dirname");
+    return 0;
 }
 
 /* ============================================================================
@@ -7413,8 +7396,6 @@ int builtin_miga_cat(miga_frame_t *frame, const strlist_t *args)
     }
     fclose(fp);
 
-    if (builtin_finish_output(out, "miga_cat"))
-        status = 1;
     return status;
 }
 

@@ -189,6 +189,14 @@ FILE *builtin_stdin(miga_frame_t *frame);
 FILE *builtin_stdout(miga_frame_t *frame);
 FILE *builtin_stderr(miga_frame_t *frame);
 
+/**
+ * Run the builtin FN as the utility NAME and return its exit status. Its
+ * standard output is flushed afterwards: a write error (a closed descriptor, a
+ * full device) is reported on standard error and makes the status at least 1,
+ * as in other shells, so no builtin can fail to write silently.
+ */
+int builtin_run(miga_frame_t *frame, miga_builtin_fn_t fn, const char *name, strlist_t *args);
+
 /* ============================================================================
  * Default Builtin Registration
  * ============================================================================ */
