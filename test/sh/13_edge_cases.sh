@@ -385,4 +385,15 @@ assert_eq "for cat" "$result" "an external command reads the rest of the script 
 big=$(yes 0123456789abcdef | head -n 20000)
 assert_eq "339999" "${#big}" "a command substitution larger than 128 KiB fits in a variable"
 
+
+# -----------------------------
+# Running out of memory ends the shell with an error
+# -----------------------------
+if (ulimit -v 200000) 2>/dev/null; then
+    result=$( (ulimit -v 200000; $SH -c 'x=$(yes 0123456789 | head -c 300000000); echo after') 2>/dev/null)
+    st=$?
+    assert_eq "" "$result" "nothing runs after an allocation failure"
+    assert_eq "nonzero" "$([ $st -ne 0 ] && echo nonzero)" "an allocation failure gives a failure status"
+fi
+
 finish_tests
