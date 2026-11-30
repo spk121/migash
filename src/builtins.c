@@ -607,9 +607,9 @@ int builtin_exit(miga_frame_t *frame, const strlist_t *args)
     if (frame->executor && frame->executor->exit_requested)
         exit_status = frame->executor->last_exit_status;
 
-    // Reap background jobs
+    // Reap background jobs; only an interactive shell reports them
     if (frame->executor)
-        exec_reap_background_jobs(frame->executor, true);
+        exec_reap_background_jobs(frame->executor, frame->executor->is_interactive);
 
     // Unwind every frame to the top level and have the main loop stop, so
     // that the shell ends through its normal shutdown (freeing its memory,
