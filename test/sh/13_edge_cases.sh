@@ -348,4 +348,11 @@ result=$(cd "$ld/link" && cd .. && cd - >/dev/null && pwd)
 assert_eq "$ld/link" "$result" "cd - returns to the logical directory"
 rm -rf "$ld"
 
+
+# -----------------------------
+# pwd ignores a PWD that does not name the current directory
+# -----------------------------
+result=$(cd / && PWD=/no/such/dir_$$ && pwd)
+assert_eq "/" "$result" "pwd with a bogus PWD prints the real directory"
+
 finish_tests

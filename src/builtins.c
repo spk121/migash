@@ -3658,7 +3658,26 @@ int builtin_pwd(miga_frame_t *frame, const strlist_t *args)
         if (frame_has_variable_cstr(frame, "PWD"))
         {
             string_t *pwd_var = frame_get_variable_cstr(frame, "PWD");
-            if (!string_empty(pwd_var))
+            bool usable = !string_empty(pwd_var);
+#ifdef MIGA_POSIX_API
+            /* POSIX: PWD is used only if it is an absolute pathname of the
+             * current directory with no . or .. components; otherwise pwd
+             * behaves as with -P */
+            if (usable)
+            {
+                const char *pw = string_cstr(pwd_var);
+                struct stat st_pwd, st_dot;
+                usable = pw[0] == '/' && strstr(pw, "/./") == NULL && strstr(pw, "/../") == NULL;
+                size_t n = strlen(pw);
+                if (usable && ((n >= 2 && strcmp(pw + n - 2, "/.") == 0) ||
+                               (n >= 3 && strcmp(pw + n - 3, "/..") == 0)))
+                    usable = false;
+                if (usable)
+                    usable = stat(pw, &st_pwd) == 0 && stat(".", &st_dot) == 0 &&
+                             st_pwd.st_dev == st_dot.st_dev && st_pwd.st_ino == st_dot.st_ino;
+            }
+#endif
+            if (usable)
             {
                 printf("%s\n", string_cstr(pwd_var));
                 string_destroy(&pwd_var);
