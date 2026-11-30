@@ -522,10 +522,11 @@ run). **P1** crashes or clear POSIX violations. **P2** code health.
     `MIGA_EXEC_STATUS_EXIT`/`NOT_IMPL` in `shell.c`. Ten files redefine
     `_POSIX_C_SOURCE` after `config.h`.
 
-40. **Naming leftovers.** CMake targets are `sh23base`/`sh23store`/`sh23logic`;
-    GNUmakefile and coverage title say `mgsh`; `docs/index.md` says "the sh23
-    shell"; tests live in `test/mgsh/`. The version `0.0.1` exists only in
-    `configure.ac` and is not exposed to the binary.
+40. **Naming leftovers.** **Mostly fixed** for 0.0.1: the CMake build has a
+    single `libmigash` target, `docs/index.md` names the Miga Shell, and the
+    version is exposed as `MIGA_VERSION` and by `migash --version`. Still
+    open: the GNUmakefile and coverage title say `mgsh`, and the tests live
+    in `test/mgsh/`.
 
 41. **Public API surface.** `libmigash.h` exports the allocator and mutex
     headers; `shell.c` depends on hidden symbols. Decide what is public and
