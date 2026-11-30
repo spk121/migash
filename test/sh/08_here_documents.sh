@@ -257,4 +257,13 @@ echo "st=$?"' 2>/dev/null)
 case $result in *'${x'*|st=0) r=bad ;; *) r=ok ;; esac
 assert_eq "ok" "$r" "an unterminated \${ in a here-document body is an error"
 
+# The operator may follow a word with no blank between them
+result=$(cat<<EOF
+no blank
+EOF
+)
+assert_eq "no blank" "$result" "a here-document operator right after the command name"
+result=$(SH="${TEST_SHELL:-sh}"; printf 'cat "a"<<E 2>/dev/null; echo "st=$?"\nbody\nE\n' | $SH)
+assert_eq "st=1" "$result" "a here-document operator right after a quoted word"
+
 finish_tests

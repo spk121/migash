@@ -272,6 +272,10 @@ static heredoc_process_result_t try_process_heredoc(lexer_t *lx)
     if (heredoc_delimiter_continues(lx, lx->pos + (lexer_peek_ahead(lx, 2) == '-' ? 3 : 2)))
         return HEREDOC_PROCESS_RESULT_INCOMPLETE;
 
+    /* A word just before the operator ("cat<<EOF") ends there */
+    if (lx->in_word)
+        lexer_finalize_word(lx);
+
     lexer_advance_n_chars(lx, 2); // consume <<
 
     bool strip_tabs = false;
