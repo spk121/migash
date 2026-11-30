@@ -1,0 +1,43 @@
+name: GNUmakefile
+
+# The GNUmakefile build (Linux and GCC only).
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: GNUmakefile - ${{ matrix.api_type }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api_type: [POSIX, ISO_C]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+
+      - name: Build
+        run: make -j"$(nproc)" API_TYPE=${{ matrix.api_type }}
+
+      - name: Run unit tests
+        run: make -j"$(nproc)" API_TYPE=${{ matrix.api_type }} check
+
+      - name: Check the version
+        run: build/Debug_${{ matrix.api_type }}/bin/migash --version
+
+      - name: Run shell tests
+        if: matrix.api_type == 'POSIX'
+        run: sh test/sh/run_tests.sh "$PWD/build/Debug_POSIX/bin/migash" </dev/null

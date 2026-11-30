@@ -1,6 +1,8 @@
 # Miga Shell
 
-[![CI](https://github.com/spk121/migash/actions/workflows/ci.yml/badge.svg)](https://github.com/spk121/migash/actions/workflows/ci.yml)
+[![CMake](https://github.com/spk121/migash/actions/workflows/cmake.yml/badge.svg)](https://github.com/spk121/migash/actions/workflows/cmake.yml)
+[![Autotools](https://github.com/spk121/migash/actions/workflows/autotools.yml/badge.svg)](https://github.com/spk121/migash/actions/workflows/autotools.yml)
+[![GNUmakefile](https://github.com/spk121/migash/actions/workflows/make.yml/badge.svg)](https://github.com/spk121/migash/actions/workflows/make.yml)
 
 The Miga Shell (commonly styled migash) aspires to be a
 POSIX‑compliant shell, albeit with several distinguishing
