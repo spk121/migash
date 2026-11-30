@@ -216,4 +216,14 @@ result=$(trap 'echo T; exit 4' EXIT; echo b)
 st=$?
 assert_eq "4" "$st" "exit in the EXIT trap of a command substitution sets its status"
 
+
+# A trapped signal interrupts wait, which returns 128 + the signal number
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'trap "echo trapped" USR1; sleep 3 & p=$!; (sleep 0.3; kill -USR1 $$) & wait $p; echo "st=$?"; kill $p 2>/dev/null' 2>/dev/null)
+assert_eq "trapped
+st=138" "$result" "wait for a pid is interrupted by a trapped signal"
+result=$($SH -c 'trap "echo trapped" USR1; sleep 3 & (sleep 0.3; kill -USR1 $$) & wait; echo "st=$?"; kill %1 2>/dev/null' 2>/dev/null)
+assert_eq "trapped
+st=138" "$result" "wait with no operands is interrupted by a trapped signal"
+
 finish_tests
