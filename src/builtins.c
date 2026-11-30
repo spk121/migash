@@ -5932,9 +5932,14 @@ int builtin_echo(miga_frame_t *frame, const strlist_t *args)
 /* Helper: Parse and process escape sequences for %b format
  * Returns a string_t that must be freed by the caller.
  */
-static string_t *printf_process_escapes(const char *str, int *stop_output)
+/* Expand the backslash escapes of a %b operand into a new byte buffer (which
+ * the caller frees with xfree) and store its length in *out_len. The result
+ * may hold NUL bytes (\\0), so it is not a C string, though it is terminated
+ * by an extra NUL. It is never longer than the operand. */
+static char *printf_process_escapes(const char *str, int *stop_output, size_t *out_len)
 {
-    string_t *result = string_create();
+    char *result = xmalloc(strlen(str) + 1);
+    size_t n = 0;
     const char *p = str;
 
     *stop_output = 0;
@@ -5947,35 +5952,37 @@ static string_t *printf_process_escapes(const char *str, int *stop_output)
             switch (*p)
             {
             case 'a':
-                string_push_back(result, '\a');
+                result[n++] = '\a';
                 break;
             case 'b':
-                string_push_back(result, '\b');
+                result[n++] = '\b';
                 break;
             case 'c':
                 *stop_output = 1;
+                result[n] = '\0';
+                *out_len = n;
                 return result; /* Stop */
             case 'e':          /* Extension: ESC */
             case 'E':
-                string_push_back(result, '\033');
+                result[n++] = '\033';
                 break;
             case 'f':
-                string_push_back(result, '\f');
+                result[n++] = '\f';
                 break;
             case 'n':
-                string_push_back(result, '\n');
+                result[n++] = '\n';
                 break;
             case 'r':
-                string_push_back(result, '\r');
+                result[n++] = '\r';
                 break;
             case 't':
-                string_push_back(result, '\t');
+                result[n++] = '\t';
                 break;
             case 'v':
-                string_push_back(result, '\v');
+                result[n++] = '\v';
                 break;
             case '\\':
-                string_push_back(result, '\\');
+                result[n++] = '\\';
                 break;
             case '0': /* Octal */
             case '1':
@@ -5998,22 +6005,24 @@ static string_t *printf_process_escapes(const char *str, int *stop_output)
                     count++;
                 }
                 p--; /* Back up for loop increment */
-                string_push_back(result, (char)val);
+                result[n++] = (char)val;
                 break;
             }
             default:
                 /* Unknown escape - print literally */
-                string_push_back(result, '\\');
-                string_push_back(result, *p);
+                result[n++] = '\\';
+                result[n++] = *p;
                 break;
             }
             p++;
         }
         else
         {
-            string_push_back(result, *p++);
+            result[n++] = *p++;
         }
     }
+    result[n] = '\0';
+    *out_len = n;
     return result;
 }
 
@@ -6109,11 +6118,36 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
     case 's': /* String */
     case 'c': /* Character */
     {
-        string_t *text = conv == 'b' ? printf_process_escapes(arg, stop_output)
-                                     : string_create_from_cstr_len(arg, conv == 'c' && *arg ? 1 : (int)strlen(arg));
-        string_append_char(spec, 's');
-        fprintf(out, string_cstr(spec), string_cstr(text));
-        string_destroy(&text);
+        size_t len;
+        char *text;
+        if (conv == 'b')
+            text = printf_process_escapes(arg, stop_output, &len);
+        else
+        {
+            len = conv == 'c' && *arg ? 1 : strlen(arg);
+            text = xstrdup(arg);
+        }
+        /* Pad and truncate by hand: the text may hold NUL bytes (%b '\\0'),
+         * which a C "%s" conversion would stop at. */
+        const char *sp = string_cstr(spec) + 1;
+        bool left = false;
+        while (*sp && strchr("-+ #0", *sp))
+            if (*sp++ == '-')
+                left = true;
+        char *end;
+        unsigned long width = strtoul(sp, &end, 10);
+        if (*end == '.')
+        {
+            unsigned long prec = strtoul(end + 1, NULL, 10);
+            if (prec < len)
+                len = prec;
+        }
+        for (size_t i = len; !left && i < width; i++)
+            fputc(' ', out);
+        fwrite(text, 1, len, out);
+        for (size_t i = len; left && i < width; i++)
+            fputc(' ', out);
+        xfree(text);
         break;
     }
 
@@ -7259,7 +7293,11 @@ static int printfvar_process_format(string_t *output, const char **fmt, const ch
     {
     case 'b': /* String with backslash escapes */
     {
-        string_t *processed = printf_process_escapes(arg, stop_output);
+        /* A variable cannot hold a NUL byte, so the value ends at the first */
+        size_t processed_len;
+        char *processed_buf = printf_process_escapes(arg, stop_output, &processed_len);
+        string_t *processed = string_create_from_cstr(processed_buf);
+        xfree(processed_buf);
         const char *processed_str = string_cstr(processed);
         if (width > 0)
         {

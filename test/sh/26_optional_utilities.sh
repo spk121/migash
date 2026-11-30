@@ -37,4 +37,9 @@ assert_eq '--|a' "$(printf '%s|%s' -- a)" "printf does not discard -- as an argu
 assert_eq '\q' "$(printf '\q')" "printf keeps an unknown format escape"
 assert_eq '\q' "$(printf '%b' '\q')" "printf %b keeps an unknown escape"
 
+# printf %b: \0 produces a NUL byte, which counts toward the field width
+assert_eq '3' "$(printf '%b' 'a\0b' | wc -c | tr -d ' ')" "printf %b writes a NUL byte for \\0"
+assert_eq '5' "$(printf '[%3b]' '\0' | wc -c | tr -d ' ')" "printf pads a %b field that holds a NUL"
+assert_eq '[x  ][p]' "$(printf '[%-3b][%.1b]' x pq)" "printf honours width and precision for %b"
+
 finish_tests
