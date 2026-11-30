@@ -214,6 +214,8 @@ assert_eq "[none]" "$(printf '[%s]' "${@:-none}")" '"${@:-word}" with no paramet
 # There is no small limit on the number of positional parameters
 set -- $(seq 5000)
 assert_eq "5000 5000" "$# ${5000}" "set -- with 5000 parameters"
+set -- $(seq 600000)
+assert_eq "600000" "$#" "set -- with 600000 parameters (more than a million live blocks)"
 f() { echo $#; }
 assert_eq "9000" "$(f $(seq 9000))" "a function called with 9000 arguments"
 set --

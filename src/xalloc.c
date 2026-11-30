@@ -4,6 +4,7 @@
 
 
 #include <setjmp.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +14,10 @@
 
 // Default arena configuration constants
 #define ARENA_INITIAL_CAP 64
-#define ARENA_MAX_ALLOCATIONS 1000000
+/* The number of live blocks is bounded only by memory (the table of live
+ * blocks grows as needed, and a failed allocation is reported as out of
+ * memory); this guard just keeps the table size far from overflowing */
+#define ARENA_MAX_ALLOCATIONS (LONG_MAX / 64)
 
 // Forward declarations (needed by ensure_initialized / arena_oom_bail)
 static void ensure_mutex(miga_arena_t *arena);
