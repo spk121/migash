@@ -1835,6 +1835,15 @@ static miga_exec_result_t execute_command_string(miga_frame_t *frame, const char
     string_destroy(&cmd_with_newline);
     parse_session_destroy(&session);
 
+    /* A string that ends inside a construct ("if" with no "fi") is a
+     * syntax error here: there is no more input to come */
+    if (status == MIGA_EXEC_STATUS_INCOMPLETE)
+    {
+        frame_set_error_printf(frame, "syntax error: unexpected end of input");
+        if (frame->last_exit_status == 0)
+            frame->last_exit_status = 2;
+    }
+
     /* Map result: only MIGA_EXEC_STATUS_OK passes through; everything else is an error */
     if (status == MIGA_EXEC_STATUS_OK)
     {

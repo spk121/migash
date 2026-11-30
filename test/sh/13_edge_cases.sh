@@ -419,4 +419,13 @@ readonly ro_u" "$result" "readonly of an unset variable keeps it unset"
 result=$($SH -c 'export ex_x; unset ex_x; ex_x=1; env | grep -c "^ex_x="')
 assert_eq "0" "$result" "unset removes the export attribute of an unset variable"
 
+
+# -----------------------------
+# An unterminated construct in eval is a syntax error
+# -----------------------------
+result=$($SH -c 'eval "if true; then"; echo continued' 2>/dev/null)
+assert_eq "" "$result" "eval of an unterminated if ends a non-interactive shell"
+result=$($SH -c 'command eval "if" 2>/dev/null; echo "st=$?"')
+assert_eq "st=2" "$result" "through command, eval of an unterminated if fails with 2"
+
 finish_tests
