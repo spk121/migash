@@ -249,9 +249,9 @@ MIGA_API char *frame_get_ifs_cstr(miga_frame_t *frame);
  * If the chdir() call fails, no variables are modified and the function
  * returns false.
  *
- * @note This is distinct from exec_set_working_directory(), which only sets
- *       the initial working directory before execution begins and does not
- *       call chdir() or modify PWD/OLDPWD.
+ * @note This is distinct from exec_set_working_directory_cstr(), which only
+ *       sets the initial working directory before execution begins and does
+ *       not call chdir() or modify PWD/OLDPWD.
  *
  * @param frame  The execution frame.
  * @param path   The target directory path.
@@ -647,9 +647,6 @@ MIGA_API miga_exec_status_t frame_execute_string_cstr(miga_frame_t *frame, const
  * @return MIGA_EXEC_STATUS_OK on success, MIGA_EXEC_STATUS_ERROR on error
  */
 MIGA_API miga_exec_status_t frame_execute_string_as_eval(miga_frame_t *frame, const string_t *command);
-#if 0 /* declared but not implemented */
-MIGA_API miga_exec_status_t frame_execute_string_as_eval_cstr(miga_frame_t *frame, const char *command);
-#endif
 
 MIGA_EXTERN_C_END
 

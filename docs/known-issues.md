@@ -21,9 +21,6 @@ history is in git). Everything below was checked against the 0.0.1 sources.
 
 ## Library and API
 
-- **Unimplemented declarations.** 34 functions declared in `exec.h` and
-  `frame.h` have no implementation and are hidden behind `#if 0`; they should
-  be implemented or removed.
 - **A C API for input and output** (sending commands and collecting their
   output by function call) is not designed yet; see the TODO section of
   [embedding-builtins.md](embedding-builtins.md).

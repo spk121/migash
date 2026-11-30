@@ -8,7 +8,7 @@
  *
  * This is an internal data structure used by the executor.  Library
  * consumers register builtins through the public exec.h API
- * (exec_register_builtin, etc.) and should not include this header
+ * (exec_define_builtin, etc.) and should not include this header
  * directly.
  *
  * The store uses open addressing with linear probing and a FNV-1a hash

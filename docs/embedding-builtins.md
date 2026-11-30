@@ -237,7 +237,7 @@ MIGA_API miga_exec_status_t exec_execute_command_string_captured(miga_exec_t *ex
                                                                  unsigned flags,
                                                                  exec_capture_t *result);
 
-/* The REPL form: one line, as exec_execute_command_string_partial(); a line
+/* The REPL form: one line, as exec_execute_command_string_partial_cstr(); a line
  * that leaves the command incomplete returns MIGA_EXEC_STATUS_INCOMPLETE and
  * captures nothing yet. */
 MIGA_API miga_exec_status_t exec_execute_line_captured(miga_exec_t *executor, const char *line,
