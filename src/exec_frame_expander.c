@@ -948,11 +948,18 @@ string_t *expand_command_subst(miga_frame_t *frame, const string_t *command)
             close(fds[1]);
         }
 
+        /* The command runs in a subshell environment: traps that are not
+         * ignored are reset, and popping the frame runs an EXIT trap set by
+         * the command itself (its output goes into the substitution). */
         miga_exec_t *executor = frame->executor;
+        miga_frame_t *sub = exec_frame_push(frame, EXEC_FRAME_SUBSHELL, executor, NULL);
         parse_session_t *session = exec_create_parse_session(executor);
         miga_exec_status_t st = MIGA_EXEC_STATUS_ERROR;
         if (session)
-            st = exec_frame_string_core(frame, cmd, session);
+            st = exec_frame_string_core(sub, cmd, session);
+        sub->last_exit_status = executor->last_exit_status;
+        exec_frame_pop(&sub);
+        executor->last_exit_status = frame->last_exit_status;
 
         int code = executor->last_exit_status & 0xff;
         if (st == MIGA_EXEC_STATUS_INCOMPLETE)

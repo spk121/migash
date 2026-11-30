@@ -207,4 +207,13 @@ assert_eq "child=130" "$result" "SIGINT to a foreground child reports 130 and th
 result=$($SH -c 'trap "echo parent-trap" INT; sh -c "kill -INT \$\$"; echo "child=$?"' 2>/dev/null)
 assert_eq "child=130" "$result" "a signal to the child does not run the parent's trap"
 
+
+# An EXIT trap set inside a command substitution runs there
+result=$(trap 'echo T' EXIT; echo body)
+assert_eq "body
+T" "$result" "EXIT trap of a command substitution"
+result=$(trap 'echo T; exit 4' EXIT; echo b)
+st=$?
+assert_eq "4" "$st" "exit in the EXIT trap of a command substitution sets its status"
+
 finish_tests
