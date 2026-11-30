@@ -888,10 +888,9 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
             }
             else
             {
+                /* Found but cannot be executed */
                 fprintf(stderr, "%s: %s\n", cmd_name, strerror(errno));
-                _exit(127);
-                // FIXME: perhaps 126 for found but cannot execute. But we'd have to
-                // make sure the REPL also handles 126.
+                _exit(126);
             }
         }
         else /* parent */

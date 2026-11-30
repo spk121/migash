@@ -124,4 +124,11 @@ case $result in
     *) assert_eq "echo is a shell builtin ..." "$result" "type keeps going after an unknown name" ;;
 esac
 
+
+# A command that is found but cannot be executed exits with 126
+/etc/passwd 2>/dev/null
+assert_eq "126" "$?" "a file without execute permission gives 126"
+/nonexistent/command 2>/dev/null
+assert_eq "127" "$?" "a missing file gives 127"
+
 finish_tests
