@@ -2681,14 +2681,10 @@ int builtin_unset(miga_frame_t *frame, const strlist_t *args)
         if (flag_f)
         {
             /* Unset function using frame API */
+            /* POSIX: unsetting a function that is not defined is not an
+             * error */
             miga_func_status_t err = frame_unset_function(frame, strlist_at(args, i));
-            if (err == MIGA_FUNC_STATUS_NOT_FOUND)
-            {
-                fprintf(stderr, "unset: function '%s' not found\n",
-                        string_cstr(strlist_at(args, i)));
-                err_count++;
-            }
-            else if (err == MIGA_FUNC_STATUS_EMPTY_NAME || err == MIGA_FUNC_STATUS_INVALID_NAME)
+            if (err == MIGA_FUNC_STATUS_EMPTY_NAME || err == MIGA_FUNC_STATUS_INVALID_NAME)
             {
                 fprintf(stderr, "unset: invalid function name '%s'\n",
                         string_cstr(strlist_at(args, i)));

@@ -143,4 +143,9 @@ assert_eq "ran 2 a" "$result" "a script without #! runs with its arguments"
 assert_eq "4" "$st" "a script without #! gives its exit status"
 rm -rf "$nsdir"
 
+
+# Unsetting a function that is not defined is not an error
+unset -f migash_no_such_function
+assert_eq "0" "$?" "unset -f of an undefined function succeeds"
+
 finish_tests
