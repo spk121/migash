@@ -839,8 +839,8 @@ static const exec_frame_policy_t EXEC_FRAME_POLICIES[EXEC_FRAME_TYPE_COUNT] = {
                              },
                          .flow =
                              {
-                                 .return_behavior = EXEC_RETURN_DISALLOWED,
-                                 .loop_control = EXEC_LOOP_DISALLOWED,
+                                 .return_behavior = EXEC_RETURN_TRANSPARENT,
+                                 .loop_control = EXEC_LOOP_TRANSPARENT,
                                  .is_loop = false,
                              },
                          .exit =

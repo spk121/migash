@@ -1863,6 +1863,20 @@ static void run_traps_after_command(miga_frame_t *frame, exec_frame_execute_resu
         result->has_exit_status = true;
         result->exit_status = frame->executor->last_exit_status;
     }
+    else if (frame->pending_control_flow != MIGA_FRAME_FLOW_NORMAL &&
+             result->flow == MIGA_FRAME_FLOW_NORMAL)
+    {
+        /* return, break or continue inside the action */
+        result->flow = frame->pending_control_flow;
+        result->flow_depth = frame->pending_flow_depth;
+        frame->pending_control_flow = MIGA_FRAME_FLOW_NORMAL;
+        frame->pending_flow_depth = 0;
+        if (result->flow == MIGA_FRAME_FLOW_RETURN)
+        {
+            result->has_exit_status = true;
+            result->exit_status = frame->last_exit_status;
+        }
+    }
 }
 
 exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast_node_t *list)
@@ -3161,9 +3175,10 @@ miga_exec_status_t exec_frame_string_core(miga_frame_t *frame, const char *input
      * record it so the caller reading the stream stops. */
     if (result.flow == MIGA_FRAME_FLOW_RETURN || result.flow == MIGA_FRAME_FLOW_TOP)
         frame->pending_control_flow = result.flow;
-    /* break and continue in an eval string are aimed at loops around the
-     * eval command: keep them for frame_execute_eval_string_cstr(). */
-    if (frame->type == EXEC_FRAME_EVAL &&
+    /* break and continue in an eval string or a trap action are aimed at
+     * loops around the eval command or the interrupted command: keep them
+     * for frame_execute_eval_string_cstr() or run_trap_action(). */
+    if ((frame->type == EXEC_FRAME_EVAL || frame->type == EXEC_FRAME_TRAP) &&
         (result.flow == MIGA_FRAME_FLOW_BREAK || result.flow == MIGA_FRAME_FLOW_CONTINUE))
     {
         frame->pending_control_flow = result.flow;

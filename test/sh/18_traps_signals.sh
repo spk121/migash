@@ -264,4 +264,14 @@ after=3" "$result" "\$? in the trap is the subshell's status and is kept"
 result=$($SH -c "trap 'echo got' usr1; kill -s USR1 \$\$; trap - usr1; trap" 2>&1)
 assert_eq "got" "$result" "trap accepts a lower-case signal name"
 
+# return in a trap action returns from the function that was running;
+# break and continue act on the loop that was running (as in dash and bash)
+result=$($SH -c "trap 'return 7' USR1; f() { kill -USR1 \$\$; echo no; }; f; echo \"st=\$?\"" 2>&1)
+assert_eq "st=7" "$result" "return in a trap action returns from the function"
+result=$($SH -c "trap 'break' USR1; for i in 1 2 3; do echo \$i; kill -USR1 \$\$; done; echo end" 2>&1)
+assert_eq "1
+end" "$result" "break in a trap action leaves the loop"
+result=$($SH -c "trap 'continue' USR1; for i in 1 2; do kill -USR1 \$\$; echo no; done; echo end" 2>&1)
+assert_eq "end" "$result" "continue in a trap action goes on with the loop"
+
 finish_tests
