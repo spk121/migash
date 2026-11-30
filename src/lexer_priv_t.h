@@ -161,6 +161,7 @@ struct lexer_t
      * line at a time, so the text collected so far and the nesting depth must
      * survive a LEX_INCOMPLETE return and the next call. */
     string_t *cmd_subst_text; // NULL when no substitution is being collected
+    string_t *arith_text;     // $(( )) text collected so far; NULL when none
     int cmd_subst_depth;      // unmatched '(' inside $( ... )
     /* $( ) scanner state: quotes, and the paren depth at each open "case" so
  * that a pattern's ')' is not taken for the closing parenthesis */

@@ -39,9 +39,16 @@ lex_status_t lexer_process_arith_exp(lexer_t *lx)
     if (!lx->in_word)
         lexer_start_word(lx);
 
-    string_clear(lx->operator_buffer);
-
-    string_t *expr_text = string_create();
+    /* Entered right after "$((" the first time; re-entered after more input
+     * was appended when the previous call returned LEX_INCOMPLETE (the
+     * expression continues on the next line). The text and the bracket stack
+     * collected so far live in the lexer, not on this stack frame. */
+    if (lx->arith_text == NULL)
+    {
+        lx->arith_text = string_create();
+        string_clear(lx->operator_buffer);
+    }
+    string_t *expr_text = lx->arith_text;
 
     while (!lexer_at_end(lx))
     {
@@ -67,7 +74,7 @@ lex_status_t lexer_process_arith_exp(lexer_t *lx)
                     lx->current_token->needs_field_splitting = true;
 
                 lexer_pop_mode(lx);
-                string_destroy(&expr_text);
+                string_destroy(&lx->arith_text);
                 string_clear(lx->operator_buffer);
                 return LEX_OK;
             }
@@ -78,14 +85,14 @@ lex_status_t lexer_process_arith_exp(lexer_t *lx)
                 // ask for more. Consume the ')' so the lexer is at end of input;
                 // the session re-lexes the pending text when more arrives.
                 lexer_advance(lx);
-                string_destroy(&expr_text);
+                string_destroy(&lx->arith_text);
                 string_clear(lx->operator_buffer);
                 return LEX_INCOMPLETE;
             }
             else
             {
                 // Single ) not followed by ) at depth 0 — syntax error
-                string_destroy(&expr_text);
+                string_destroy(&lx->arith_text);
                 lexer_set_error(lx, "Unbalanced parentheses in arithmetic expansion");
                 string_clear(lx->operator_buffer);
                 return LEX_ERROR;
@@ -104,7 +111,7 @@ lex_status_t lexer_process_arith_exp(lexer_t *lx)
             if (string_length(lx->operator_buffer) == 0)
             {
                 // Unmatched closing bracket with empty stack — syntax error
-                string_destroy(&expr_text);
+                string_destroy(&lx->arith_text);
                 lexer_set_error(lx, "Unbalanced delimiter '%c' in arithmetic expansion", c);
                 string_clear(lx->operator_buffer);
                 return LEX_ERROR;
@@ -112,7 +119,7 @@ lex_status_t lexer_process_arith_exp(lexer_t *lx)
             char open = string_pop_back(lx->operator_buffer);
             if ((open == '(' && c != ')') || (open == '{' && c != '}'))
             {
-                string_destroy(&expr_text);
+                string_destroy(&lx->arith_text);
                 lexer_set_error(lx, "Unbalanced delimiters in arithmetic expansion: '%c' vs '%c'",
                                 open, c);
                 string_clear(lx->operator_buffer);
@@ -186,8 +193,7 @@ lex_status_t lexer_process_arith_exp(lexer_t *lx)
         }
     }
 
-    // End of input without finding closing ))
-    string_destroy(&expr_text);
-    string_clear(lx->operator_buffer);
+    // End of input without finding closing )): keep the text and the bracket
+    // stack for when more input arrives
     return LEX_INCOMPLETE;
 }

@@ -51,6 +51,7 @@ lexer_t *lexer_create(void)
     lx->reading_heredoc = false;
     lx->heredoc_index = 0;
     lx->cmd_subst_text = NULL;
+    lx->arith_text = NULL;
     lx->cmd_subst_depth = 0;
 
     lx->escaped = false;
@@ -76,6 +77,8 @@ void lexer_reset(lexer_t *lx)
     lx->pos = 0;
     if (lx->cmd_subst_text)
         string_destroy(&lx->cmd_subst_text);
+    if (lx->arith_text)
+        string_destroy(&lx->arith_text);
     lx->cmd_subst_depth = 0;
     lx->line_no = 1;
     lx->col_no = 1;
@@ -201,6 +204,8 @@ void lexer_destroy(lexer_t **lx)
     // delimiter string_t allocations still in the queue.
     if (l->cmd_subst_text)
         string_destroy(&l->cmd_subst_text);
+    if (l->arith_text)
+        string_destroy(&l->arith_text);
     if (l->heredoc_queue.entries)
     {
         lexer_empty_heredoc_queue(l);

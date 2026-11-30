@@ -138,4 +138,15 @@ assert_eq "2147483648" "$((2147483647 + 1))" "result above 2^31-1"
 x=3000000000
 assert_eq "3000000001" "$((x + 1))" "large variable value"
 
+
+# An arithmetic expansion may span lines
+result=$((1 +
+2))
+assert_eq "3" "$result" "arithmetic expression continued on the next line"
+result=$((
+(1 + 2)
+* 2
+))
+assert_eq "6" "$result" "arithmetic expression over several lines"
+
 finish_tests
