@@ -206,4 +206,12 @@ assert_eq "fn body
 if body" "$result" "here-document as the last command of a compound command (-c)"
 rm -f "$HD_SCRIPT"
 
+# A quoted ")" inside a command substitution in a here-document body does
+# not end the substitution
+result=$(cat <<EOF
+$(echo "a)b") $(echo 'c)d') "q"
+EOF
+)
+assert_eq 'a)b c)d "q"' "$result" "quoted ) inside \$( ) in a here-document"
+
 finish_tests
