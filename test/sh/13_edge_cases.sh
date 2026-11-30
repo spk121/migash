@@ -364,4 +364,18 @@ assert_eq "/" "$result" "a bogus PWD from the environment is replaced"
 result=$(cd / && env -u PWD $SH -c 'echo "$PWD"' 2>/dev/null || echo /)
 assert_eq "/" "$result" "PWD is set when the environment has none"
 
+
+# -----------------------------
+# A shell reading commands from stdin does not read ahead of them
+# -----------------------------
+result=$(printf 'read line\necho "got [$line]"\necho after\n' | $SH)
+assert_eq "after" "$result" "read gets the script line after it, from a pipe"
+si_file="$TMPDIR/migash_stdin_$$"
+printf 'read line\necho "got [$line]"\necho after\n' > "$si_file"
+result=$($SH < "$si_file")
+rm -f "$si_file"
+assert_eq "after" "$result" "read gets the script line after it, from a file"
+result=$(printf 'cat\nfor cat\n' | $SH)
+assert_eq "for cat" "$result" "an external command reads the rest of the script input"
+
 finish_tests

@@ -463,6 +463,14 @@ int main(int argc, char **argv)
     }
 
     shell_mode_t mode = compute_shell_mode(flag_c, flag_s, flag_i, command_file);
+#ifdef MIGA_POSIX_API
+    /* XCU sh: a shell reading its commands from standard input must not read
+     * ahead of the command it is running, so that a command that reads
+     * standard input (read, cat, ...) gets the lines that follow it. Read the
+     * commands unbuffered; no input has been read yet. */
+    if (mode == SHELL_MODE_STDIN)
+        setvbuf(stdin, NULL, _IONBF, 0);
+#endif
     if (mode == SHELL_MODE_INVALID_UID_GID)
     {
         fprintf(stderr, "%s: cannot run interactive shell with differing real and effective UID/GID\n", argv[0]);
