@@ -37,4 +37,27 @@ for util in miga_dirnamevar miga_printfvar; do
     assert_eq "st=2" "$result" "$util fails for an invalid variable name"
 done
 
+# -----------------------------
+# 3. miga_printfvar formats as printf does
+# -----------------------------
+miga_printfvar v '%% %s' X
+assert_eq "% X" "$v" "miga_printfvar: %% uses no argument"
+miga_printfvar v '%d %d' "'A" '"B'
+assert_eq "65 66" "$v" "miga_printfvar: a leading quote gives the character's value"
+miga_printfvar v '%.2f|%e' 3.14159 1
+assert_eq "3.14|1.000000e+00" "$v" "miga_printfvar supports floating-point conversions"
+miga_printfvar v '[%*d][%.*s]' 4 1 2 abc
+assert_eq "[   1][ab]" "$v" "miga_printfvar supports * width and precision"
+miga_printfvar v '\q%s' a
+assert_eq '\qa' "$v" "miga_printfvar keeps an unknown escape"
+miga_printfvar v '%s,' a b c
+assert_eq "a,b,c," "$v" "miga_printfvar reuses the format"
+miga_printfvar v '%b' 'a\0b'
+assert_eq "a" "$v" "miga_printfvar ends the value at a NUL byte"
+miga_printfvar v '%d' 12abc 2>/dev/null
+assert_eq "1 12" "$? $v" "miga_printfvar reports an invalid number"
+v=old
+miga_printfvar v '%z' 1 2>/dev/null
+assert_eq "1 old" "$? $v" "miga_printfvar assigns nothing for an invalid format"
+
 finish_tests

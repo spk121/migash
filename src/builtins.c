@@ -13,6 +13,7 @@
 #include <inttypes.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6031,18 +6032,6 @@ static char *printf_process_escapes(const char *str, int *stop_output, size_t *o
     return result;
 }
 
-/* Helper: Parse width or precision number */
-static int printf_parse_number(const char **fmt)
-{
-    int num = 0;
-    while (**fmt >= '0' && **fmt <= '9')
-    {
-        num = num * 10 + (**fmt - '0');
-        (*fmt)++;
-    }
-    return num;
-}
-
 /* Convert a numeric printf operand: a C integer constant (decimal, octal or
  * hexadecimal), or a quote followed by a character, whose value is used.
  * Returns false (after storing what could be converted) for an operand that
@@ -6083,6 +6072,68 @@ static bool printf_float_arg(const char *arg, double *value)
     return end != arg && *end == '\0' && errno == 0;
 }
 
+/* Where printf output goes: a stream (printf) or a string (miga_printfvar).
+ * A shell variable cannot hold a NUL byte, so a string sink ends its value at
+ * the first NUL, as bash's printf -v does. */
+typedef struct printf_sink_t
+{
+    FILE *fp;
+    string_t *str;
+    bool str_ended;
+} printf_sink_t;
+
+static void sink_putc(printf_sink_t *sink, char c)
+{
+    if (sink->fp)
+        fputc((unsigned char)c, sink->fp);
+    else if (c == '\0')
+        sink->str_ended = true;
+    else if (!sink->str_ended)
+        string_push_back(sink->str, c);
+}
+
+static void sink_write(printf_sink_t *sink, const char *buf, size_t len)
+{
+    if (sink->fp)
+    {
+        fwrite(buf, 1, len, sink->fp);
+        return;
+    }
+    for (size_t i = 0; i < len; i++)
+        sink_putc(sink, buf[i]);
+}
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+/* The format is built from a validated conversion specification. */
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
+static void sink_printf(printf_sink_t *sink, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    if (sink->fp)
+        vfprintf(sink->fp, fmt, ap);
+    else
+    {
+        va_list ap2;
+        va_copy(ap2, ap);
+        int n = vsnprintf(NULL, 0, fmt, ap2);
+        va_end(ap2);
+        if (n > 0)
+        {
+            char *buf = xmalloc((size_t)n + 1);
+            vsnprintf(buf, (size_t)n + 1, fmt, ap);
+            sink_write(sink, buf, (size_t)n);
+            xfree(buf);
+        }
+    }
+    va_end(ap);
+}
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 /* Helper: Parse and print a single format specifier. The flags, field width
  * and precision are passed on to fprintf() with the operand converted to the
  * type the conversion needs. Returns 1 for an unknown conversion; sets
@@ -6092,7 +6143,7 @@ static bool printf_float_arg(const char *arg, double *value)
 /* The format is built from a validated conversion specification. */
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 #endif
-static int printf_process_format(FILE *out, const char **fmt, const char *arg, int *stop_output,
+static int printf_process_format(printf_sink_t *out, const char **fmt, const char *arg, int *stop_output,
                                  bool *bad_operand)
 {
     const char *f = *fmt;
@@ -6150,10 +6201,10 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
                 len = prec;
         }
         for (size_t i = len; !left && i < width; i++)
-            fputc(' ', out);
-        fwrite(text, 1, len, out);
+            sink_putc(out, ' ');
+        sink_write(out, text, len);
         for (size_t i = len; left && i < width; i++)
-            fputc(' ', out);
+            sink_putc(out, ' ');
         xfree(text);
         break;
     }
@@ -6171,9 +6222,9 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
         string_append_char(spec, 'j');
         string_append_char(spec, conv);
         if (conv == 'd' || conv == 'i')
-            fprintf(out, string_cstr(spec), val);
+            sink_printf(out, string_cstr(spec), val);
         else
-            fprintf(out, string_cstr(spec), (uintmax_t)val);
+            sink_printf(out, string_cstr(spec), (uintmax_t)val);
         break;
     }
 
@@ -6190,19 +6241,19 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
         if (!printf_float_arg(arg, &val))
             *bad_operand = true;
         string_append_char(spec, conv);
-        fprintf(out, string_cstr(spec), val);
+        sink_printf(out, string_cstr(spec), val);
         break;
     }
 
     case '%': /* Literal % */
-        fputc('%', out);
+        sink_putc(out, '%');
         break;
 
     default:
         /* Unknown specifier - print as-is */
-        fputc('%', out);
+        sink_putc(out, '%');
         if (conv)
-            fputc(conv, out);
+            sink_putc(out, conv);
         err = 1;
         break;
     }
@@ -6214,36 +6265,14 @@ static int printf_process_format(FILE *out, const char **fmt, const char *arg, i
 #pragma GCC diagnostic pop
 #endif
 
-int builtin_printf(miga_frame_t *frame, const strlist_t *args)
+/* Run printf: format the arguments after ARGS[FMT_INDEX] by that format into
+ * OUT. NAME is the utility name for diagnostics. Returns the exit status;
+ * sets *BAD_FORMAT (and the frame's error) for an invalid conversion. */
+static int printf_run(miga_frame_t *frame, printf_sink_t *out, const strlist_t *args,
+                      int fmt_index, const char *name, bool *bad_format)
 {
-    Expects_not_null(frame);
-    Expects_not_null(args);
-    FILE *out = builtin_stdout(frame); /* honours redirections in every configuration */
-
+    *bad_format = false;
     int argc = strlist_size(args);
-
-    // for (int i = 0; i < strlist_size(args); i++)
-    //     log_debug(string_cstr(strlist_at(args, i)));
-
-    /* Need at least format string */
-    if (argc < 2)
-    {
-        frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
-        return 2;
-    }
-
-    /* printf takes no options, but must discard a leading "--" (XCU 1.4) */
-    int fmt_index = 1;
-    if (strcmp(string_cstr(strlist_at(args, 1)), "--") == 0)
-    {
-        fmt_index = 2;
-        if (argc < 3)
-        {
-            frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
-            return 2;
-        }
-    }
-
     const char *format = string_cstr(strlist_at(args, fmt_index));
     int arg_index = fmt_index + 1; /* Start of actual arguments */
     int stop_output = 0;
@@ -6260,7 +6289,7 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
             if (*f == '%' && *(f + 1) == '%')
             {
                 /* %% prints a percent sign and uses no argument */
-                fputc('%', out);
+                sink_putc(out, (char)('%'));
                 f += 2;
             }
             else if (*f == '%' && *(f + 1))
@@ -6293,7 +6322,7 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                             format_used = 1;
                             if (!printf_int_arg(na, &n))
                             {
-                                fprintf(stderr, "printf: %s: invalid number\n", na);
+                                fprintf(stderr, "%s: %s: invalid number\n", name, na);
                                 exit_status = 1;
                             }
                         }
@@ -6339,23 +6368,14 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                     f = string_cstr(star_spec);
                 }
 
-                /* Get next argument (or empty string if no more args) */
+                /* The next argument; with none left, an empty string, which
+                 * converts as zero */
                 const char *arg = "";
                 if (arg_index < argc)
                 {
                     arg = string_cstr(strlist_at(args, arg_index));
                     arg_index++;
                     format_used = 1;
-                }
-                else if (format_used)
-                {
-                    /* No more arguments, use empty/zero defaults */
-                    arg = "";
-                }
-                else
-                {
-                    /* First pass through format, no arguments yet */
-                    arg = "";
                 }
 
                 bool bad_operand = false;
@@ -6367,12 +6387,13 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                 }
                 if (err)
                 {
-                    frame_set_error_printf(frame, "printf: invalid format");
+                    frame_set_error_printf(frame, "%s: invalid format", name);
+                    *bad_format = true;
                     return 1;
                 }
                 if (bad_operand)
                 {
-                    fprintf(stderr, "printf: %s: invalid number\n", arg);
+                    fprintf(stderr, "%s: %s: invalid number\n", name, arg);
                     exit_status = 1;
                 }
             }
@@ -6383,34 +6404,34 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                 switch (*f)
                 {
                 case 'a':
-                    fputc('\a', out);
+                    sink_putc(out, (char)('\a'));
                     break;
                 case 'b':
-                    fputc('\b', out);
+                    sink_putc(out, (char)('\b'));
                     break;
                 case 'c':
                     stop_output = 1;
                     break;
                 case 'e':
-                    fputc('\033', out);
+                    sink_putc(out, (char)('\033'));
                     break;
                 case 'f':
-                    fputc('\f', out);
+                    sink_putc(out, (char)('\f'));
                     break;
                 case 'n':
-                    fputc('\n', out);
+                    sink_putc(out, (char)('\n'));
                     break;
                 case 'r':
-                    fputc('\r', out);
+                    sink_putc(out, (char)('\r'));
                     break;
                 case 't':
-                    fputc('\t', out);
+                    sink_putc(out, (char)('\t'));
                     break;
                 case 'v':
-                    fputc('\v', out);
+                    sink_putc(out, (char)('\v'));
                     break;
                 case '\\':
-                    fputc('\\', out);
+                    sink_putc(out, (char)('\\'));
                     break;
                 case '0':
                 case '1':
@@ -6430,21 +6451,21 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
                         count++;
                     }
                     f--;
-                    fputc(val, out);
+                    sink_putc(out, (char)(val));
                     break;
                 }
                 default:
                     /* Unknown escape: unspecified; keep it as written, as
                      * dash and bash do */
-                    fputc('\\', out);
-                    fputc(*f, out);
+                    sink_putc(out, (char)('\\'));
+                    sink_putc(out, (char)(*f));
                     break;
                 }
                 f++;
             }
             else
             {
-                fputc(*f, out);
+                sink_putc(out, (char)(*f));
                 f++;
             }
         }
@@ -6462,7 +6483,39 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
         }
     }
 
-    if (builtin_finish_output(out, "printf"))
+    return exit_status;
+}
+
+int builtin_printf(miga_frame_t *frame, const strlist_t *args)
+{
+    Expects_not_null(frame);
+    Expects_not_null(args);
+
+    int argc = strlist_size(args);
+
+    /* Need at least format string */
+    if (argc < 2)
+    {
+        frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
+        return 2;
+    }
+
+    /* printf takes no options, but must discard a leading "--" (XCU 1.4) */
+    int fmt_index = 1;
+    if (strcmp(string_cstr(strlist_at(args, 1)), "--") == 0)
+    {
+        fmt_index = 2;
+        if (argc < 3)
+        {
+            frame_set_error_printf(frame, "printf: usage: printf format [arguments...]");
+            return 2;
+        }
+    }
+
+    printf_sink_t sink = {builtin_stdout(frame), NULL, false}; /* honours redirections */
+    bool bad_format;
+    int exit_status = printf_run(frame, &sink, args, fmt_index, "printf", &bad_format);
+    if (builtin_finish_output(sink.fp, "printf"))
         exit_status = 1;
     return exit_status;
 }
@@ -7276,313 +7329,6 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
-/* Helper: Process a single format specifier and append to output string */
-static int printfvar_process_format(string_t *output, const char **fmt, const char *arg,
-                                    int *stop_output)
-{
-    const char *f = *fmt;
-    int width = 0;
-    int precision = -1;
-    int left_justify = 0;
-    int zero_pad = 0;
-    int has_precision = 0;
-    char buf[256];
-
-    *stop_output = 0;
-
-    /* Skip % */
-    f++;
-
-    /* Parse flags */
-    while (*f == '-' || *f == '0' || *f == ' ' || *f == '+' || *f == '#')
-    {
-        if (*f == '-')
-            left_justify = 1;
-        if (*f == '0')
-            zero_pad = 1;
-        f++;
-    }
-
-    /* Parse width */
-    if (*f >= '0' && *f <= '9')
-    {
-        width = printf_parse_number(&f);
-    }
-
-    /* Parse precision */
-    if (*f == '.')
-    {
-        f++;
-        has_precision = 1;
-        precision = printf_parse_number(&f);
-    }
-
-    /* Get conversion specifier */
-    char spec = *f;
-    if (spec)
-        f++;
-
-    *fmt = f;
-
-    /* Process conversion */
-    switch (spec)
-    {
-    case 'b': /* String with backslash escapes */
-    {
-        /* A variable cannot hold a NUL byte, so the value ends at the first */
-        size_t processed_len;
-        char *processed_buf = printf_process_escapes(arg, stop_output, &processed_len);
-        string_t *processed = string_create_from_cstr(processed_buf);
-        xfree(processed_buf);
-        const char *processed_str = string_cstr(processed);
-        if (width > 0)
-        {
-            int len = (int)strlen(processed_str);
-            int pad = width - len;
-            if (pad > 0)
-            {
-                if (left_justify)
-                {
-                    string_append_cstr(output, processed_str);
-                    for (int i = 0; i < pad; i++)
-                        string_append_char(output, ' ');
-                }
-                else
-                {
-                    for (int i = 0; i < pad; i++)
-                        string_append_char(output, ' ');
-                    string_append_cstr(output, processed_str);
-                }
-            }
-            else
-            {
-                string_append_cstr(output, processed_str);
-            }
-        }
-        else
-        {
-            string_append_cstr(output, processed_str);
-        }
-        string_destroy(&processed);
-        break;
-    }
-
-    case 'c': /* Character */
-    {
-        int c = arg && *arg ? (unsigned char)*arg : 0;
-        if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*c", width, c);
-            else
-                snprintf(buf, sizeof(buf), "%*c", width, c);
-            string_append_cstr(output, buf);
-        }
-        else
-        {
-            string_append_char(output, (char)c);
-        }
-        break;
-    }
-
-    case 'd':
-    case 'i': /* Signed decimal */
-    {
-        long val = arg && *arg ? strtol(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*ld", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*ld", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*ld", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*ld", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*ld", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%ld", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'u': /* Unsigned decimal */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lu", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lu", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lu", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lu", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lu", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lu", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'o': /* Octal */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lo", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lo", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lo", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lo", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lo", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lo", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'x': /* Hexadecimal lowercase */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lx", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lx", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lx", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lx", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lx", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lx", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 'X': /* Hexadecimal uppercase */
-    {
-        unsigned long val = arg && *arg ? strtoul(arg, NULL, 0) : 0;
-        if (has_precision)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*.*lX", width, precision, val);
-            else
-                snprintf(buf, sizeof(buf), "%*.*lX", width, precision, val);
-        }
-        else if (zero_pad && !left_justify && width > 0)
-        {
-            snprintf(buf, sizeof(buf), "%0*lX", width, val);
-        }
-        else if (width > 0)
-        {
-            if (left_justify)
-                snprintf(buf, sizeof(buf), "%-*lX", width, val);
-            else
-                snprintf(buf, sizeof(buf), "%*lX", width, val);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%lX", val);
-        }
-        string_append_cstr(output, buf);
-        break;
-    }
-
-    case 's': /* String */
-    {
-        const char *str = arg ? arg : "";
-        int len = (int)strlen(str);
-
-        /* Apply precision (max chars) */
-        if (has_precision && precision < len)
-        {
-            len = precision;
-        }
-
-        if (width > 0)
-        {
-            int pad = width - len;
-            if (left_justify)
-            {
-                for (int i = 0; i < len; i++)
-                    string_append_char(output, str[i]);
-                for (int i = 0; i < pad; i++)
-                    string_append_char(output, ' ');
-            }
-            else
-            {
-                for (int i = 0; i < pad; i++)
-                    string_append_char(output, ' ');
-                for (int i = 0; i < len; i++)
-                    string_append_char(output, str[i]);
-            }
-        }
-        else
-        {
-            for (int i = 0; i < len; i++)
-                string_append_char(output, str[i]);
-        }
-        break;
-    }
-
-    case '%': /* Literal % */
-        string_append_char(output, '%');
-        break;
-
-    default:
-        /* Unknown specifier - append as-is */
-        string_append_char(output, '%');
-        if (spec)
-            string_append_char(output, spec);
-        return 1; /* Error */
-    }
-
-    return 0;
-}
-
 int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
 {
     Expects_not_null(frame);
@@ -7606,132 +7352,20 @@ int builtin_miga_printfvar(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    const char *format = string_cstr(strlist_at(args, 2));
-    int arg_index = 3; /* Start of actual arguments */
-    int stop_output = 0;
-
-    /* Create output buffer */
-    string_t *output = string_create();
-
-    /* Process format string */
-    while (!stop_output)
+    /* Format exactly as printf does, into a string */
+    printf_sink_t sink = {NULL, string_create(), false};
+    bool bad_format;
+    int status = printf_run(frame, &sink, args, 2, "miga_printfvar", &bad_format);
+    if (bad_format)
     {
-        const char *f = format;
-        int format_used = 0;
-
-        while (*f && !stop_output)
-        {
-            if (*f == '%' && *(f + 1))
-            {
-                /* Get next argument (or empty string if no more args) */
-                const char *arg = "";
-                if (arg_index < argc)
-                {
-                    arg = string_cstr(strlist_at(args, arg_index));
-                    arg_index++;
-                    format_used = 1;
-                }
-                else if (format_used)
-                {
-                    /* No more arguments, use empty/zero defaults */
-                    arg = "";
-                }
-                else
-                {
-                    /* First pass through format, no arguments yet */
-                    arg = "";
-                }
-
-                int err = printfvar_process_format(output, &f, arg, &stop_output);
-                if (err)
-                {
-                    frame_set_error_printf(frame, "miga_printfvar: invalid format");
-                    string_destroy(&output);
-                    return 1;
-                }
-            }
-            else if (*f == '\\' && *(f + 1))
-            {
-                /* Process escape sequences in format string */
-                f++;
-                switch (*f)
-                {
-                case 'a':
-                    string_append_char(output, '\a');
-                    break;
-                case 'b':
-                    string_append_char(output, '\b');
-                    break;
-                case 'c':
-                    stop_output = 1;
-                    break;
-                case 'e':
-                    string_append_char(output, '\033');
-                    break;
-                case 'f':
-                    string_append_char(output, '\f');
-                    break;
-                case 'n':
-                    string_append_char(output, '\n');
-                    break;
-                case 'r':
-                    string_append_char(output, '\r');
-                    break;
-                case 't':
-                    string_append_char(output, '\t');
-                    break;
-                case 'v':
-                    string_append_char(output, '\v');
-                    break;
-                case '\\':
-                    string_append_char(output, '\\');
-                    break;
-                case '0': /* Octal */
-                {
-                    int val = 0;
-                    int count = 0;
-                    f++;
-                    while (count < 3 && *f >= '0' && *f <= '7')
-                    {
-                        val = val * 8 + (*f - '0');
-                        f++;
-                        count++;
-                    }
-                    f--;
-                    string_append_char(output, (char)val);
-                    break;
-                }
-                default:
-                    string_append_char(output, *f);
-                    break;
-                }
-                f++;
-            }
-            else
-            {
-                string_append_char(output, *f);
-                f++;
-            }
-        }
-
-        /* If we used arguments, check if there are more to process */
-        if (format_used && arg_index < argc)
-        {
-            /* Reuse format string with remaining arguments */
-            continue;
-        }
-        else
-        {
-            /* Done */
-            break;
-        }
+        /* an invalid format: assign nothing */
+        string_destroy(&sink.str);
+        return status;
     }
 
-    /* Assign result to variable */
-    int status = miga_assign_var(frame, "miga_printfvar", varname_arg, output);
-
-    string_destroy(&output);
-    return status;
+    int assign_status = miga_assign_var(frame, "miga_printfvar", varname_arg, sink.str);
+    string_destroy(&sink.str);
+    return assign_status ? assign_status : status;
 }
 
 /* ==========================================================================
