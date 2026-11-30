@@ -197,4 +197,19 @@ assert_eq "semi;x" "$result" "a pattern matching a name with a semicolon"
 cd - >/dev/null
 rm -rf "$gdir"
 
+
+# Quoted pattern characters in a globbed word match only themselves
+gdir="$TMPDIR/glob_quoted_$$"
+mkdir -p "$gdir"
+cd "$gdir"
+touch 'q?' qa qz '[x]'
+assert_eq "q?" "$(echo "q?"*)" 'quoted ? next to an unquoted *'
+assert_eq "q?" "$(echo q\?*)" 'backslash-quoted ? next to an unquoted *'
+assert_eq "[x]" "$(echo "[x]"*)" 'quoted bracket expression next to an unquoted *'
+x='?'
+assert_eq "q?" "$(echo q"$x"*)" 'quoted expansion holding ? next to an unquoted *'
+assert_eq "q? qa qz" "$(echo q?)" 'an unquoted ? still matches any character'
+cd - >/dev/null
+rm -rf "$gdir"
+
 finish_tests

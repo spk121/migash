@@ -1482,7 +1482,9 @@ typedef struct
     strlist_t *fields;
     bool *glob;        /* per field: contains unquoted * ? [ */
     int glob_cap;
+    strlist_t *patterns; /* per field: the pattern for pathname expansion */
     string_t *current; /* field in progress */
+    string_t *current_pattern; /* the same, with quoted * ? [ \ escaped */
     bool has_content;  /* current must be emitted even if empty ("" or quoted) */
     bool current_glob;
 } field_builder_t;
@@ -1492,7 +1494,9 @@ static void fb_init(field_builder_t *fb)
     fb->fields = strlist_create();
     fb->glob = NULL;
     fb->glob_cap = 0;
+    fb->patterns = strlist_create();
     fb->current = string_create();
+    fb->current_pattern = string_create();
     fb->has_content = false;
     fb->current_glob = false;
 }
@@ -1507,7 +1511,9 @@ static void fb_push_current(field_builder_t *fb)
     }
     fb->glob[n] = fb->current_glob;
     strlist_move_push_back(fb->fields, &fb->current);
+    strlist_move_push_back(fb->patterns, &fb->current_pattern);
     fb->current = string_create();
+    fb->current_pattern = string_create();
     fb->has_content = false;
     fb->current_glob = false;
 }
@@ -1521,6 +1527,14 @@ static bool is_glob_char(char c)
 static void fb_append_quoted(field_builder_t *fb, const string_t *text)
 {
     string_append(fb->current, text);
+    /* In the pattern, quoted pattern characters match only themselves */
+    for (int i = 0; i < string_length(text); i++)
+    {
+        char c = string_at(text, i);
+        if (is_glob_char(c) || c == '\\')
+            string_append_char(fb->current_pattern, '\\');
+        string_append_char(fb->current_pattern, c);
+    }
     fb->has_content = true;
 }
 
@@ -1532,6 +1546,7 @@ static void fb_append_literal(field_builder_t *fb, const string_t *text)
         if (is_glob_char(string_at(text, i)))
             fb->current_glob = true;
     string_append(fb->current, text);
+    string_append(fb->current_pattern, text);
     fb->has_content = true;
 }
 
@@ -1587,6 +1602,7 @@ static void fb_append_unquoted_expansion(field_builder_t *fb, const string_t *te
         if (is_glob_char(c))
             fb->current_glob = true;
         string_append_char(fb->current, c);
+        string_append_char(fb->current_pattern, c);
         fb->has_content = true;
         i++;
     }
@@ -1728,7 +1744,7 @@ static void fb_append_parts(miga_frame_t *frame, field_builder_t *fb, const part
  * telling which fields are candidates for pathname expansion.
  */
 static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t *parts,
-                                         bool **out_glob)
+                                         bool **out_glob, strlist_t **out_patterns)
 {
     field_builder_t fb;
     fb_init(&fb);
@@ -1738,14 +1754,19 @@ static strlist_t *expand_parts_to_fields(miga_frame_t *frame, const part_list_t 
 
     if (fb.has_content)
         fb_push_current(&fb);
-    /* fb_push_current() leaves a fresh empty string behind */
+    /* fb_push_current() leaves fresh empty strings behind */
     string_destroy(&fb.current);
+    string_destroy(&fb.current_pattern);
 
     string_destroy(&ifs);
     if (out_glob)
         *out_glob = fb.glob;
     else
         xfree(fb.glob);
+    if (out_patterns)
+        *out_patterns = fb.patterns;
+    else
+        strlist_destroy(&fb.patterns);
     return fb.fields;
 }
 
@@ -1793,8 +1814,9 @@ strlist_t *exec_frame_expander_expand_word(miga_frame_t *frame, const token_t *t
     /* Expand the parts into fields: unquoted expansion results are field-split
      * as they are appended, "$@" yields one field per parameter. */
     bool *glob_flags = NULL;
+    strlist_t *patterns = NULL;
     strlist_t *fields = expand_parts_to_fields(frame, tilded ? tilded : token_get_parts_const(tok),
-                                               &glob_flags);
+                                               &glob_flags, &patterns);
     if (tilded)
         part_list_destroy(&tilded);
 
@@ -1812,7 +1834,14 @@ strlist_t *exec_frame_expander_expand_word(miga_frame_t *frame, const token_t *t
                 strlist_push_back(globs, field);
                 continue;
             }
-            strlist_t *matches = expand_pathname(frame, field);
+            /* Match with the pattern, in which quoted pattern characters
+             * are escaped; with no match the field stays as written. */
+            strlist_t *matches = glob_util_expand_path(strlist_at(patterns, i));
+            if (!matches)
+            {
+                strlist_push_back(globs, field);
+                continue;
+            }
             for (int j = 0; j < strlist_size(matches); j++)
                 strlist_push_back(globs, strlist_at(matches, j));
             strlist_destroy(&matches);
@@ -1821,6 +1850,8 @@ strlist_t *exec_frame_expander_expand_word(miga_frame_t *frame, const token_t *t
         fields = globs;
     }
     xfree(glob_flags);
+    if (patterns)
+        strlist_destroy(&patterns);
 
     return fields;
 }
