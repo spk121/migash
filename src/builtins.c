@@ -6265,6 +6265,80 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
             }
             else if (*f == '%' && *(f + 1))
             {
+                /* A '*' width or precision takes its value from the next
+                 * argument (as in C, dash and bash); substitute the number
+                 * into a copy of the conversion specification */
+                string_t *star_spec = NULL;
+                const char *spec_end = f + 1;
+                while (*spec_end && strchr("-+ #0", *spec_end))
+                    spec_end++;
+                for (int part = 0; part < 2; part++)
+                {
+                    if (part == 1)
+                    {
+                        if (*spec_end != '.')
+                            break;
+                        spec_end++;
+                    }
+                    if (*spec_end == '*')
+                    {
+                        if (!star_spec)
+                            star_spec = string_create_from_cstr_len(f, (int)(spec_end - f));
+                        else
+                            string_append_cstr(star_spec, part == 1 ? "." : "");
+                        intmax_t n = 0;
+                        if (arg_index < argc)
+                        {
+                            const char *na = string_cstr(strlist_at(args, arg_index++));
+                            format_used = 1;
+                            if (!printf_int_arg(na, &n))
+                            {
+                                fprintf(stderr, "printf: %s: invalid number\n", na);
+                                exit_status = 1;
+                            }
+                        }
+                        if (n > INT_MAX)
+                            n = INT_MAX;
+                        if (n < -INT_MAX)
+                            n = -INT_MAX;
+                        if (part == 0 && n < 0) /* negative width: '-' flag */
+                        {
+                            string_append_char(star_spec, '-');
+                            n = -n;
+                        }
+                        if (part == 1 && n < 0) /* negative precision: none */
+                            string_resize(star_spec, string_length(star_spec) - 1);
+                        else
+                        {
+                            char num[24];
+                            snprintf(num, sizeof num, "%d", (int)n);
+                            string_append_cstr(star_spec, num);
+                        }
+                        spec_end++;
+                    }
+                    else
+                    {
+                        const char *d = spec_end;
+                        while (*spec_end >= '0' && *spec_end <= '9')
+                            spec_end++;
+                        if (star_spec)
+                        {
+                            if (part == 1)
+                                string_append_char(star_spec, '.');
+                            while (d < spec_end)
+                                string_append_char(star_spec, *d++);
+                        }
+                    }
+                }
+                const char *resume = NULL;
+                if (star_spec)
+                {
+                    if (*spec_end)
+                        string_append_char(star_spec, *spec_end++);
+                    resume = spec_end;
+                    f = string_cstr(star_spec);
+                }
+
                 /* Get next argument (or empty string if no more args) */
                 const char *arg = "";
                 if (arg_index < argc)
@@ -6286,6 +6360,11 @@ int builtin_printf(miga_frame_t *frame, const strlist_t *args)
 
                 bool bad_operand = false;
                 int err = printf_process_format(out, &f, arg, &stop_output, &bad_operand);
+                if (star_spec)
+                {
+                    f = resume;
+                    string_destroy(&star_spec);
+                }
                 if (err)
                 {
                     frame_set_error_printf(frame, "printf: invalid format");

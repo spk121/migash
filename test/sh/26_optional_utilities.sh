@@ -71,6 +71,11 @@ assert_eq "nonzero" "$r" "pwd -P fails when standard output is closed"
 # printf %c with an empty operand writes a NUL byte, as dash and bash do
 assert_eq '2' "$(printf '%c|' '' | wc -c | tr -d ' ')" "printf %c writes a NUL for an empty operand"
 
+# printf: a '*' width or precision is taken from the next argument
+assert_eq '[    1][ab][    ab]' "$(printf '[%*d][%.*s][%*.*s]' 5 1 2 abc 6 2 abc)" "printf takes * width and precision from arguments"
+assert_eq '[1   ]' "$(printf '[%*d]' -4 1)" "printf treats a negative * width as left-justified"
+assert_eq '[  1][   2]' "$(printf '[%*d]' 3 1 4 2)" "printf reuses the format with * arguments"
+
 rm -rf "$TW"
 
 finish_tests
