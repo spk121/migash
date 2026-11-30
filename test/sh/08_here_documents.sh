@@ -173,4 +173,17 @@ result=$(cat <<-EOF
 )
 assert_eq "tabbed EOF" "$result" "delimiter text at the end of a <<- body line"
 
+
+# A here-document on a descriptor other than 0
+result=$(cat 3<<EOF <&3
+on fd 3
+EOF
+)
+assert_eq "on fd 3" "$result" "here-document on fd 3 read through <&3"
+result=$(sh -c 'cat <&3' 3<<EOF
+child
+EOF
+)
+assert_eq "child" "$result" "here-document on fd 3 passed to a child process"
+
 finish_tests

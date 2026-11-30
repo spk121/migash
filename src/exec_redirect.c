@@ -626,7 +626,9 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
                     goto cleanup_error;
                 }
                 lseek(tmpfd, 0, SEEK_SET);
-                if (dup2(tmpfd, target_fd) < 0)
+                /* mkstemp() may return the target fd itself (when it was the
+                 * lowest free one): then there is nothing to dup or close */
+                if (tmpfd != target_fd && dup2(tmpfd, target_fd) < 0)
                 {
                     exec_set_error_printf(executor, "dup2(%d, %d) for heredoc temp file failed: %s",
                                           tmpfd,
@@ -636,7 +638,8 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
                     string_destroy(&content_str);
                     goto cleanup_error;
                 }
-                close(tmpfd);
+                if (tmpfd != target_fd)
+                    close(tmpfd);
                 unlink(tmpname);
                 string_destroy(&content_str);
                 string_t *heredoc_name = fd_table_generate_name(target_fd, FD_IS_REDIRECTED);
@@ -674,7 +677,9 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
 
             log_debug("apply(posix): dup2(%d -> %d) wiring heredoc pipe to fd=%d", pipefd[0],
                       target_fd, target_fd);
-            if (dup2(pipefd[0], target_fd) < 0)
+            /* pipe() returns the lowest free fds, which may include the
+             * target ("cat 3<<E"): then there is nothing to dup or close */
+            if (pipefd[0] != target_fd && dup2(pipefd[0], target_fd) < 0)
             {
                 exec_set_error_printf(executor, "dup2(%d, %d) for heredoc failed: %s", pipefd[0],
                                target_fd, strerror(errno));
@@ -682,7 +687,8 @@ miga_exec_status_t exec_apply_redirections_posix(miga_frame_t *frame, const exec
                 string_destroy(&content_str);
                 goto cleanup_error;
             }
-            close(pipefd[0]);
+            if (pipefd[0] != target_fd)
+                close(pipefd[0]);
             string_destroy(&content_str);
 
             string_t *heredoc_name = fd_table_generate_name(target_fd, FD_IS_REDIRECTED);
@@ -1253,7 +1259,7 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
                     goto error_restore;
                 }
                 _lseek(tmpfd, 0, SEEK_SET);
-                if (ucrt_dup2(tmpfd, fd) < 0)
+                if (tmpfd != fd && ucrt_dup2(tmpfd, fd) < 0)
                 {
                     exec_set_error_printf(executor,
                                           "failed to duplicate file descriptor for heredoc temp file: %s", strerror(errno));
@@ -1261,7 +1267,8 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
                     string_destroy(&content_str);
                     goto error_restore;
                 }
-                ucrt_close(tmpfd);
+                if (tmpfd != fd)
+                    ucrt_close(tmpfd);
                 // File will be deleted by the OS when fd (the last reference) is closed
                 // during restore, thanks to _O_TEMPORARY.
                 string_destroy(&content_str);
@@ -1291,14 +1298,15 @@ miga_exec_status_t exec_apply_redirections_ucrt_c(miga_frame_t *frame, const exe
 
             log_debug("apply(ucrt): _dup2(%d -> %d) wiring heredoc pipe to fd=%d", pipefd[0], fd,
                       fd);
-            if (ucrt_dup2(pipefd[0], fd) < 0)
+            if (pipefd[0] != fd && ucrt_dup2(pipefd[0], fd) < 0)
             {
                 exec_set_error_printf(executor, "_dup2(%d, %d) failed for heredoc: %s", pipefd[0],
                                       fd, strerror(errno));
                 ucrt_close(pipefd[0]);
                 goto error_restore;
             }
-            ucrt_close(pipefd[0]);
+            if (pipefd[0] != fd)
+                ucrt_close(pipefd[0]);
 
             if (fds)
             {
