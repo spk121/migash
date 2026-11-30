@@ -31,6 +31,8 @@ settled, and the implementation is incomplete and certainly has defects.
 
 ### Known limitations
 
+The full list is in `docs/known-issues.md`.
+
 - A C API for supplying input and gathering output by function call (for a
   host-owned REPL or an extension language) is not designed yet.
 - Functions declared in `exec.h` and `frame.h` without an implementation are

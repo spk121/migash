@@ -76,6 +76,7 @@ This document provides an overview of the Miga Shell (migash) and its shell lang
 - [Embedding migash: builtins written in C](embedding-builtins.md)
 
 ### Appendices
+- [Known Issues](known-issues.md)
 - [Symbol Index](symbol-index.md)
 - [Availability Notes](availability.md)
 - [Glossary](glossary.md)
