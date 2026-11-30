@@ -1019,12 +1019,16 @@ static exec_frame_execute_result_t exec_frame_execute_condition_loop(miga_frame_
      return exec_in_frame(parent, EXEC_FRAME_BACKGROUND_JOB, &params);
  }
 
+ static void run_traps_after_command(miga_frame_t *frame, exec_frame_execute_result_t *result);
+
  exec_frame_execute_result_t exec_frame_execute_subshell(miga_frame_t *parent, ast_node_t *body)
  {
      exec_params_t params = {
          .body = body,
      };
-     return exec_in_frame(parent, EXEC_FRAME_SUBSHELL, &params);
+     exec_frame_execute_result_t result = exec_in_frame(parent, EXEC_FRAME_SUBSHELL, &params);
+     run_traps_after_command(parent, &result);
+     return result;
  }
 
 exec_frame_execute_result_t exec_frame_execute_brace_group(miga_frame_t *parent, ast_node_t *node,
@@ -1839,6 +1843,27 @@ exec_frame_execute_result_t exec_frame_execute_and_or_list(miga_frame_t *frame, 
     return result;
 }
 
+/* A trapped signal that arrived while a command ran (in this process or in a
+ * child: a pipeline, a subshell) has its action run as soon as the command
+ * completes, before the next one (XCU 2.11), with $? the command's status.
+ * An exit inside the action unwinds, carrying its status. */
+static void run_traps_after_command(miga_frame_t *frame, exec_frame_execute_result_t *result)
+{
+    if (!trap_store_any_pending())
+        return;
+    if (result->has_exit_status)
+        frame->last_exit_status = result->exit_status;
+    if (exec_run_pending_traps(frame->executor))
+    {
+        /* exit inside the action: carry its status, not the command's, so
+         * that the enclosing list does not overwrite it */
+        if (result->flow == MIGA_FRAME_FLOW_NORMAL)
+            result->flow = MIGA_FRAME_FLOW_TOP;
+        result->has_exit_status = true;
+        result->exit_status = frame->executor->last_exit_status;
+    }
+}
+
 exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast_node_t *list)
 {
     Expects_not_null(frame);
@@ -1854,6 +1879,7 @@ exec_frame_execute_result_t exec_frame_execute_pipeline(miga_frame_t *frame, ast
         frame->executor->errexit_ignore_depth++;
     exec_frame_execute_result_t result =
         exec_frame_execute_pipeline_group(frame, commands, is_negated);
+    run_traps_after_command(frame, &result);
     if (is_negated)
         frame->executor->errexit_ignore_depth--;
     else
@@ -1878,17 +1904,7 @@ exec_frame_execute_result_t exec_frame_execute_simple_command(miga_frame_t *fram
     frame->pending_control_flow = MIGA_FRAME_FLOW_NORMAL;
     frame->pending_flow_depth = 0;
 
-    /* A trapped signal that arrived during the command runs its action now,
-     * before the next command (XCU 2.11). An exit inside the action unwinds. */
-    if (trap_store_any_pending() && exec_run_pending_traps(frame->executor))
-    {
-        /* exit inside the action: unwind, and carry its status, not the
-         * command's, so that the enclosing list does not overwrite it. */
-        if (result.flow == MIGA_FRAME_FLOW_NORMAL)
-            result.flow = MIGA_FRAME_FLOW_TOP;
-        result.has_exit_status = true;
-        result.exit_status = frame->executor->last_exit_status;
-    }
+    run_traps_after_command(frame, &result);
 
     exec_frame_apply_errexit(frame, &result);
 

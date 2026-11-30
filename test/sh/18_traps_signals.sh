@@ -248,4 +248,16 @@ for n in 999 128 4294967311; do
     assert_eq "ok" "$r" "kill -l $n fails without output"
 done
 
+# A trapped signal that arrives while a pipeline or subshell runs has its
+# action run as soon as that command completes, before the next command
+for c in 'kill -USR1 $$ | cat; echo after' '(kill -USR1 $$); echo after' \
+         'true | kill -USR1 $$ && echo after'; do
+    result=$($SH -c "trap 'echo T' USR1; $c" 2>&1)
+    assert_eq "T
+after" "$result" "trap runs right after: $c"
+done
+result=$($SH -c "trap 'echo \"T\$?\"' USR1; (kill -USR1 \$\$; exit 3); echo \"after=\$?\"" 2>&1)
+assert_eq "T3
+after=3" "$result" "\$? in the trap is the subshell's status and is kept"
+
 finish_tests
