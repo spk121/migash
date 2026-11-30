@@ -2305,7 +2305,7 @@ int builtin_ulimit(miga_frame_t *frame, const strlist_t *args)
 
 /**
  * Helper: Format time in minutes and seconds
- * Outputs format: "XmY.YYYs" (minutes, decimal seconds)
+ * Outputs format: "XmY.YYYYYYs" (minutes, seconds with six decimals)
  */
 static void times_format_time(double seconds, char *buf, size_t buf_size)
 {
@@ -2315,7 +2315,8 @@ static void times_format_time(double seconds, char *buf, size_t buf_size)
     int minutes = (int)(seconds / 60.0);
     double secs = seconds - (minutes * 60.0);
 
-    snprintf(buf, buf_size, "%dm%.3fs", minutes, secs);
+    /* POSIX: "%dm%fs", and %f has six decimal places */
+    snprintf(buf, buf_size, "%dm%fs", minutes, secs);
 }
 
 #ifdef MIGA_POSIX_API
@@ -2393,10 +2394,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (all attributed to user time, no system time available) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000s\n", time_buf);
+    printf("%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available via standard UCRT) */
-    printf("0m0.000s 0m0.000s\n");
+    printf("0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
@@ -2426,10 +2427,10 @@ int builtin_times(miga_frame_t *frame, const strlist_t *args)
 
     /* Print shell times (best effort with available data) */
     times_format_time(cpu_seconds, time_buf, sizeof(time_buf));
-    printf("%s 0m0.000s\n", time_buf);
+    printf("%s 0m0.000000s\n", time_buf);
 
     /* Print children times (not available in ISO C) */
-    printf("0m0.000s 0m0.000s\n");
+    printf("0m0.000000s 0m0.000000s\n");
 
     return 0;
 }
