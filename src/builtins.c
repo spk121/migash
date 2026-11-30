@@ -7048,47 +7048,16 @@ int builtin_basename(miga_frame_t *frame, const strlist_t *args)
  * ============================================================================
  */
 
-int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
+/* The directory portion of a pathname, by the algorithm of POSIX dirname.
+ * Shared by dirname and miga_dirnamevar. Caller frees the result. */
+static string_t *path_dirname(const string_t *path)
 {
-    Expects_not_null(frame);
-    Expects_not_null(args);
-
-    int argc = strlist_size(args);
-
-    /* dirname has no options; "--" ends them (XCU 12.2 guideline 10) */
-    int opnd = 1;
-    if (argc > 1)
-    {
-        const char *a1 = string_cstr(strlist_at(args, 1));
-        if (strcmp(a1, "--") == 0)
-            opnd = 2;
-        else if (a1[0] == '-' && a1[1] != '\0')
-        {
-            fprintf(stderr, "dirname: %s: invalid option\n", a1);
-            return 2;
-        }
-    }
-
-    /* Usage check */
-    if (argc - opnd != 1)
-    {
-        fprintf(stderr, "dirname: usage: dirname string\n");
-        return 2;
-    }
-
-    const string_t *path_arg = strlist_at(args, opnd);
-
-    log_debug("dirname: path_arg %s", string_cstr(path_arg));
-
     /* Handle empty string */
-    if (!path_arg || string_empty(path_arg))
-    {
-        printf(".\n");
-        return 0;
-    }
+    if (string_empty(path))
+        return string_create_from_cstr(".");
 
     /* Make a working copy */
-    string_t *work = string_create_from(path_arg);
+    string_t *work = string_create_from(path);
     int len = string_length(work);
 
     /* Remove trailing slashes */
@@ -7112,9 +7081,8 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
         char first = string_at(work, 0);
         if (is_path_separator(first))
         {
-            printf("/\n");
             string_destroy(&work);
-            return 0;
+            return string_create_from_cstr("/");
         }
     }
 
@@ -7122,9 +7090,8 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     int has_slash_pos = string_find_first_of_cstr(work, PATH_BACKSLASH_IS_SEPARATOR ? "/\\" : "/");
     if (has_slash_pos < 0)
     {
-        printf(".\n");
         string_destroy(&work);
-        return 0;
+        return string_create_from_cstr(".");
     }
 
     /* Find last slash */
@@ -7165,14 +7132,47 @@ int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
     /* If we ended up with empty string or only slashes, return "/" */
     if (len == 0 || (len == 1 && is_path_separator(string_at(work, 0))))
     {
-        printf("/\n");
+        string_destroy(&work);
+        return string_create_from_cstr("/");
     }
-    else
+    return work;
+}
+
+int builtin_dirname(miga_frame_t *frame, const strlist_t *args)
+{
+    Expects_not_null(frame);
+    Expects_not_null(args);
+
+    int argc = strlist_size(args);
+
+    /* dirname has no options; "--" ends them (XCU 12.2 guideline 10) */
+    int opnd = 1;
+    if (argc > 1)
     {
-        printf("%s\n", string_cstr(work));
+        const char *a1 = string_cstr(strlist_at(args, 1));
+        if (strcmp(a1, "--") == 0)
+            opnd = 2;
+        else if (a1[0] == '-' && a1[1] != '\0')
+        {
+            fprintf(stderr, "dirname: %s: invalid option\n", a1);
+            return 2;
+        }
     }
 
-    string_destroy(&work);
+    /* Usage check */
+    if (argc - opnd != 1)
+    {
+        fprintf(stderr, "dirname: usage: dirname string\n");
+        return 2;
+    }
+
+    const string_t *path_arg = strlist_at(args, opnd);
+
+    log_debug("dirname: path_arg %s", string_cstr(path_arg));
+
+    string_t *dir = path_dirname(path_arg);
+    printf("%s\n", string_cstr(dir));
+    string_destroy(&dir);
     return 0;
 }
 
@@ -7219,99 +7219,9 @@ int builtin_miga_dirnamevar(miga_frame_t *frame, const strlist_t *args)
         return 2;
     }
 
-    /* Handle empty path string - dirname of empty is "." */
-    if (!path_arg || string_empty(path_arg))
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), ".");
-        return 0;
-    }
-
-    /* Make a working copy */
-    string_t *work = string_create_from(path_arg);
-    int len = string_length(work);
-
-    /* Remove trailing slashes */
-    while (len > 1)
-    {
-        char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
-        {
-            string_pop_back(work);
-            len--;
-        }
-        else
-        {
-            break;
-        }
-    }
-
-    /* If only slashes remain, result is "/" */
-    if (len == 1)
-    {
-        char first = string_at(work, 0);
-        if (first == '/' || first == '\\')
-        {
-            frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), "/");
-            string_destroy(&work);
-            return 0;
-        }
-    }
-
-    /* If no slashes, result is "." */
-    int has_slash_pos = string_find_first_of_cstr(work, "/\\");
-    if (has_slash_pos < 0)
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), ".");
-        string_destroy(&work);
-        return 0;
-    }
-
-    /* Find last slash */
-    int last_slash_pos = string_rfind_cstr(work, "/");
-    int last_backslash_pos = string_rfind_cstr(work, "\\");
-
-    /* Use whichever is later */
-    int last_sep_pos = -1;
-    if (last_slash_pos > last_backslash_pos)
-        last_sep_pos = last_slash_pos;
-    else if (last_backslash_pos > last_slash_pos)
-        last_sep_pos = last_backslash_pos;
-    else
-        last_sep_pos = last_slash_pos; /* Both are -1 or equal */
-
-    /* Remove everything after the last slash */
-    if (last_sep_pos >= 0)
-    {
-        string_resize(work, last_sep_pos);
-        len = last_sep_pos;
-    }
-
-    /* Remove trailing slashes again */
-    while (len > 1)
-    {
-        char last = string_at(work, len - 1);
-        if (last == '/' || last == '\\')
-        {
-            string_pop_back(work);
-            len--;
-        }
-        else
-        {
-            break;
-        }
-    }
-
-    /* If we ended up with empty string or only slashes, result is "/" */
-    if (len == 0 || (len == 1 && (string_at(work, 0) == '/' || string_at(work, 0) == '\\')))
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), "/");
-    }
-    else
-    {
-        frame_set_persistent_variable_cstr(frame, string_cstr(varname_arg), string_cstr(work));
-    }
-
-    string_destroy(&work);
+    string_t *dir = path_dirname(path_arg);
+    frame_set_persistent_variable(frame, varname_arg, dir);
+    string_destroy(&dir);
     return 0;
 }
 
