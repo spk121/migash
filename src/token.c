@@ -830,27 +830,113 @@ string_t *token_to_string(const token_t *token)
 
 /* This returns a representation of how the token might have looked like in its
  * input form */
+/* Append the shell source text of one part of a word (for job listings and
+ * other command text shown to the user). */
+static void append_part_source(string_t *out, const part_t *part)
+{
+    switch (part->type)
+    {
+    case PART_LITERAL:
+        if (part->was_single_quoted)
+        {
+            string_append_char(out, '\'');
+            string_append(out, part->text);
+            string_append_char(out, '\'');
+        }
+        else if (part->was_double_quoted)
+        {
+            string_append_char(out, '"');
+            for (const char *c = string_cstr(part->text); *c; c++)
+            {
+                if (*c == '"' || *c == '\\' || *c == '$' || *c == '`')
+                    string_append_char(out, '\\');
+                string_append_char(out, *c);
+            }
+            string_append_char(out, '"');
+        }
+        else if (part->text)
+            string_append(out, part->text);
+        return;
+    case PART_PARAMETER: {
+        const char *op = NULL;
+        switch (part->param_kind)
+        {
+        case PARAM_USE_DEFAULT: op = part->has_colon ? ":-" : "-"; break;
+        case PARAM_ASSIGN_DEFAULT: op = part->has_colon ? ":=" : "="; break;
+        case PARAM_ERROR_IF_UNSET: op = part->has_colon ? ":?" : "?"; break;
+        case PARAM_USE_ALTERNATE: op = part->has_colon ? ":+" : "+"; break;
+        case PARAM_REMOVE_SMALL_SUFFIX: op = "%"; break;
+        case PARAM_REMOVE_LARGE_SUFFIX: op = "%%"; break;
+        case PARAM_REMOVE_SMALL_PREFIX: op = "#"; break;
+        case PARAM_REMOVE_LARGE_PREFIX: op = "##"; break;
+        case PARAM_PLAIN:
+        case PARAM_LENGTH:
+        case PARAM_INDIRECT:
+        default: break;
+        }
+        if (part->was_double_quoted)
+            string_append_char(out, '"');
+        if (part->param_kind == PARAM_PLAIN)
+        {
+            string_append_cstr(out, "${");
+            string_append(out, part->param_name);
+            string_append_char(out, '}');
+        }
+        else if (part->param_kind == PARAM_LENGTH)
+        {
+            string_append_cstr(out, "${#");
+            string_append(out, part->param_name);
+            string_append_char(out, '}');
+        }
+        else
+        {
+            string_append_cstr(out, "${");
+            string_append(out, part->param_name);
+            if (op)
+                string_append_cstr(out, op);
+            if (part->word)
+                string_append(out, part->word);
+            string_append_char(out, '}');
+        }
+        if (part->was_double_quoted)
+            string_append_char(out, '"');
+        return;
+    }
+    case PART_COMMAND_SUBST:
+        string_append_cstr(out, part->was_double_quoted ? "\"$(" : "$(");
+        if (part->text)
+            string_append(out, part->text);
+        string_append_cstr(out, part->was_double_quoted ? ")\"" : ")");
+        return;
+    case PART_ARITHMETIC:
+        string_append_cstr(out, part->was_double_quoted ? "\"$((" : "$((");
+        if (part->text)
+            string_append(out, part->text);
+        string_append_cstr(out, part->was_double_quoted ? "))\"" : "))");
+        return;
+    case PART_TILDE:
+    default:
+        if (part->text)
+            string_append(out, part->text);
+        return;
+    }
+}
+
 string_t* token_to_cmd_string(const token_t* token)
 {
     Expects_not_null(token);
     string_t* result = string_create();
     if (token->type == TOKEN_WORD && token->parts != NULL)
     {
-        string_t *words_str = token_get_all_text(token);
-        string_append(result, words_str);
-        string_destroy(&words_str);
+        for (int i = 0; i < token->parts->size; i++)
+            append_part_source(result, token->parts->parts[i]);
     }
     else if (token->type == TOKEN_ASSIGNMENT_WORD)
     {
         string_append(result, token->assignment_name);
         string_append_cstr(result, "=");
         for (int i = 0; i < token->assignment_value->size; i++)
-        {
-            part_t* part = token->assignment_value->parts[i];
-            string_t* part_str = string_create_from(part->text);
-            string_append(result, part_str);
-            string_destroy(&part_str);
-        }
+            append_part_source(result, token->assignment_value->parts[i]);
     }
     else if (token->type == TOKEN_IO_NUMBER)
     {
