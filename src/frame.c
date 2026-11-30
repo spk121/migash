@@ -1432,6 +1432,36 @@ miga_exec_status_t frame_call_function(miga_frame_t *frame, const string_t *name
  * Exit Status
  * ============================================================================ */
 
+FILE *frame_stdin(miga_frame_t *frame)
+{
+    Expects_not_null(frame);
+#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
+    if (frame->stdin_fp && *frame->stdin_fp)
+        return *frame->stdin_fp;
+#endif
+    return stdin;
+}
+
+FILE *frame_stdout(miga_frame_t *frame)
+{
+    Expects_not_null(frame);
+#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
+    if (frame->stdout_fp && *frame->stdout_fp)
+        return *frame->stdout_fp;
+#endif
+    return stdout;
+}
+
+FILE *frame_stderr(miga_frame_t *frame)
+{
+    Expects_not_null(frame);
+#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
+    if (frame->stderr_fp && *frame->stderr_fp)
+        return *frame->stderr_fp;
+#endif
+    return stderr;
+}
+
 int frame_get_last_exit_status(const miga_frame_t *frame)
 {
     Expects_not_null(frame);

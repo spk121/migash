@@ -43,6 +43,14 @@ static int host_exit(miga_frame_t *frame, strlist_t *args)
     return 0;
 }
 
+static int host_greet(miga_frame_t *frame, strlist_t *args)
+{
+    fprintf(frame_stdout(frame), "greetings, %s\n",
+            strlist_size(args) > 1 ? string_cstr(strlist_at(args, 1)) : "all");
+    fprintf(frame_stderr(frame), "greet: done\n");
+    return 0;
+}
+
 static void reset(void)
 {
     echo_calls = 0;
@@ -141,6 +149,48 @@ CTEST(test_unregister_regular)
     exec_destroy(&ex);
 }
 
+/* A host builtin that writes through frame_stdout() and frame_stderr() is
+ * redirected like any other builtin. */
+CTEST(test_builtin_streams)
+{
+    char out[64], err[64];
+    snprintf(out, sizeof out, "embed_out_%d.txt", (int)rand());
+    snprintf(err, sizeof err, "embed_err_%d.txt", (int)rand());
+    miga_exec_t *ex = exec_create();
+    exec_register_builtin_cstr(ex, "greet", host_greet, MIGA_BUILTIN_CATEGORY_REGULAR);
+    exec_setup_noninteractive(ex);
+
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "greet bob >%s 2>%s; greet >>%s 2>/dev/null", out, err, out);
+    miga_exec_result_t r = exec_execute_command_string(ex, cmd);
+    CTEST_ASSERT_EQ(ctest, r.exit_code, 0, "greet succeeds");
+
+    char buf[128] = {0};
+    FILE *fp = fopen(out, "r");
+    CTEST_ASSERT_NOT_NULL(ctest, fp, "the output file exists");
+    if (fp)
+    {
+        size_t n = fread(buf, 1, sizeof buf - 1, fp);
+        buf[n] = '\0';
+        fclose(fp);
+    }
+    CTEST_ASSERT_STR_EQ(ctest, buf, "greetings, bob\ngreetings, all\n", "standard output was redirected");
+
+    char ebuf[64] = {0};
+    fp = fopen(err, "r");
+    if (fp)
+    {
+        size_t n = fread(ebuf, 1, sizeof ebuf - 1, fp);
+        ebuf[n] = '\0';
+        fclose(fp);
+    }
+    CTEST_ASSERT_STR_EQ(ctest, ebuf, "greet: done\n", "standard error was redirected");
+
+    remove(out);
+    remove(err);
+    exec_destroy(&ex);
+}
+
 /* Output the host printed but did not flush before a command with a
  * redirection is not written into the redirected file. */
 CTEST(test_unflushed_host_output)
@@ -179,6 +229,7 @@ int main(void)
         CTEST_ENTRY(test_new_builtin),
         CTEST_ENTRY(test_special_builtins_protected),
         CTEST_ENTRY(test_unregister_regular),
+        CTEST_ENTRY(test_builtin_streams),
         CTEST_ENTRY(test_unflushed_host_output),
         NULL,
     };

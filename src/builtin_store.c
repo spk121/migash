@@ -12,6 +12,7 @@
 #endif
 
 #include "builtin_store.h"
+#include "miga/frame.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -367,34 +368,20 @@ void builtin_store_for_each(const builtin_store_t *store, builtin_store_iter_fn_
 
 #include <stdio.h>
 
+/* The streams a builtin reads and writes: see frame_stdin() in frame.h. */
 FILE *builtin_stdin(miga_frame_t *frame)
 {
-#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
-    if (frame->stdin_fp && *frame->stdin_fp)
-        return *frame->stdin_fp;
-#endif
-    (void)frame;
-    return stdin;
+    return frame_stdin(frame);
 }
 
 FILE *builtin_stdout(miga_frame_t *frame)
 {
-#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
-    if (frame->stdout_fp && *frame->stdout_fp)
-        return *frame->stdout_fp;
-#endif
-    (void)frame;
-    return stdout;
+    return frame_stdout(frame);
 }
 
 FILE *builtin_stderr(miga_frame_t *frame)
 {
-#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
-    if (frame->stderr_fp && *frame->stderr_fp)
-        return *frame->stderr_fp;
-#endif
-    (void)frame;
-    return stderr;
+    return frame_stderr(frame);
 }
 
 int builtin_run(miga_frame_t *frame, miga_builtin_fn_t fn, const char *name, strlist_t *args)
