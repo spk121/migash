@@ -268,4 +268,13 @@ result=$({ if true; then echo f; fi }; { while false; do :; done }; { case x in 
 assert_eq "f
 g" "$result" "} may follow fi, done or esac"
 
+# elif chains, with and without else
+x=3
+result=$(if false; then :; elif [ "$x" = 3 ]; then echo first; fi
+if false; then :; elif false; then :; elif [ "$x" = 3 ]; then echo third; fi
+if false; then :; elif false; then :; else echo else; fi)
+assert_eq "first
+third
+else" "$result" "elif runs the branch whose condition holds"
+
 finish_tests

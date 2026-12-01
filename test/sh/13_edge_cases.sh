@@ -508,6 +508,21 @@ for kind in paren arith; do
     case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
     assert_eq "ok" "$r" "nesting 30000 deep fails without crashing ($kind)"
 done
+# ... and so does an elif chain that long (each elif nests in the parser),
+# while a chain of a few hundred still works
+for n in 300 30000; do
+    awk -v n=$n 'BEGIN { s = "x=7; if false; then :;"
+        for (i = 0; i < n; i++) s = s " elif [ \"$x\" = " i " ]; then echo hit" i ";"
+        print s " fi" }' >"$DEEP"
+    result=$($SH "$DEEP" 2>/dev/null; echo "st=$?")
+    case $n:$result in
+        300:"hit7
+st=0") r=ok ;;
+        30000:st=1|30000:st=2) r=ok ;;
+        *) r="$result" ;;
+    esac
+    assert_eq "ok" "$r" "an elif chain of $n"
+done
 rm -f "$DEEP"
 
 finish_tests

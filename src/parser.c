@@ -2140,9 +2140,23 @@ parse_status_t gparse_else_part(parser_t *parser, gnode_t **out_node)
             return status;
         }
 
-        /* Optional else_part */
+        /* Optional else_part. Each elif recurses here, so a long elif chain
+         * counts toward the nesting limit like nested compound commands. */
         gnode_t *else_part = NULL;
+        if (parser->depth >= PARSER_MAX_DEPTH)
+        {
+            parser_set_error(parser, "compound commands nested too deeply");
+            g_node_destroy(&node);
+            g_node_destroy(&elif_tok);
+            g_node_destroy(&cond);
+            g_node_destroy(&then_tok);
+            g_node_destroy(&then_body);
+            return PARSE_ERROR;
+        }
+        /* (PARSE_ERROR from gparse_else_part() means there is no else part) */
+        parser->depth++;
         status = gparse_else_part(parser, &else_part);
+        parser->depth--;
 
         /* Store semantic parts: cond, then_body, optional else_part */
         /* Discard syntactic tokens (elif_tok, then_tok) */
