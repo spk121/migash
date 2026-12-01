@@ -1,6 +1,7 @@
 # A smoke test of the shell language that every configuration (POSIX, UCRT,
-# ISO C) can run: no command substitution, pipelines, external commands or
-# job control. Its output is compared with basic.expected.
+# ISO C) can run: no command substitution, pipelines, external commands, job
+# control or device paths such as /dev/null (NUL on Windows). Its output is
+# compared with basic.expected.
 
 # Parameters and expansions
 x=hello
@@ -85,4 +86,4 @@ getopts ab: opt -b val
 echo "20 $opt $OPTARG"
 alias say='echo 21'
 eval 'say alias'
-type : >/dev/null && echo "22 type"
+printf "22 "; command -v :
