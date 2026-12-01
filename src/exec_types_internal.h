@@ -16,6 +16,7 @@
 
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 /* ── Public API headers (for the types they define) ──────────────────────── */
 #include "miga/exec.h"
@@ -264,10 +265,10 @@ struct miga_exec_t
     /* Runaway recursion (a function or eval that calls itself without end)
      * is stopped before it overflows the C stack: dispatch_depth counts the
      * nested calls of exec_frame_execute_dispatch(), stack_base is the
-     * address of a local of the outermost one, and stack_limit is how far
-     * the stack may grow from there (0 until it is computed). */
+     * frame address of the outermost one, and stack_limit is how far the
+     * stack may grow from there (both set when the outermost one starts). */
     int dispatch_depth;
-    const char *stack_base;
+    uintptr_t stack_base;
     size_t stack_limit;
 
     /* ─── Frame stack ─────────────────────────────────────────────────── */

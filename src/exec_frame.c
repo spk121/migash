@@ -12,6 +12,13 @@
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
+/* pthread_getattr_np() (the calling thread's stack, for the recursion guard) */
+#if defined(MIGA_POSIX_API) && defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+#if defined(MIGA_POSIX_API) && defined(__linux__)
+#include <pthread.h>
+#endif
 #ifdef MIGA_POSIX_API
 #endif 
 #ifdef _MSC_VER
@@ -26,6 +33,7 @@
 #include <signal.h>
 #include <fnmatch.h>
 #include <limits.h>
+#include <stdint.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1513,22 +1521,40 @@ static bool take_pending_expansion_error(miga_frame_t *frame, exec_frame_execute
     return true;
 }
 
-/* How much of the C stack the shell may use for nested commands. Well short
- * of the whole stack, which leaves room for the C library and for signal
- * handling below the deepest command. */
-static size_t stack_budget(void)
+/* How far the C stack may grow from HERE, the outermost dispatch, before
+ * nested commands are refused. Well short of the space left, which keeps room
+ * for the C library and for signal handling below the deepest command. Where
+ * the calling thread's stack bounds are known (Linux), the space left is
+ * measured, so that a host running the shell on a thread with a small stack,
+ * or deep in its own calls, is covered; elsewhere the main thread's stack
+ * limit (or 1 MiB, the usual default on Windows) is assumed. */
+static size_t stack_budget(uintptr_t here)
 {
-    size_t limit = (size_t)1 << 20; /* the usual 1 MiB main-thread default on Windows */
+    size_t room = (size_t)1 << 20;
 #ifdef MIGA_POSIX_API
     struct rlimit rl;
     if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY)
-        limit = (size_t)rl.rlim_cur;
+        room = (size_t)rl.rlim_cur;
     else
-        limit = (size_t)8 << 20;
-    if (limit > ((size_t)256 << 20))
-        limit = (size_t)256 << 20;
+        room = (size_t)8 << 20;
+    if (room > ((size_t)256 << 20))
+        room = (size_t)256 << 20;
+#ifdef __linux__
+    pthread_attr_t attr;
+    if (pthread_getattr_np(pthread_self(), &attr) == 0)
+    {
+        void *low = NULL;
+        size_t size = 0;
+        if (pthread_attr_getstack(&attr, &low, &size) == 0 && low &&
+            here > (uintptr_t)low && here - (uintptr_t)low < size + 4096)
+            room = here - (uintptr_t)low; /* the stack grows down towards low */
+        pthread_attr_destroy(&attr);
+    }
 #endif
-    return limit / 4 * 3;
+#else
+    (void)here;
+#endif
+    return room / 4 * 3;
 }
 
 static exec_frame_execute_result_t exec_frame_execute_dispatch_impl(miga_frame_t *frame,
@@ -1551,14 +1577,18 @@ exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, con
     char here_local;
     const char *here = &here_local;
 #endif
+    /* Addresses in different frames are compared as integers: as pointers
+     * that would be undefined behaviour */
+    uintptr_t at = (uintptr_t)here;
     if (executor->dispatch_depth == 0)
     {
-        executor->stack_base = here;
-        if (executor->stack_limit == 0)
-            executor->stack_limit = stack_budget();
+        /* Measured afresh at each outermost call: a host may run commands
+         * from different threads or call depths */
+        executor->stack_base = at;
+        executor->stack_limit = stack_budget(at);
     }
-    size_t used = (size_t)(executor->stack_base > here ? executor->stack_base - here
-                                                       : here - executor->stack_base);
+    size_t used = (size_t)(executor->stack_base > at ? executor->stack_base - at
+                                                     : at - executor->stack_base);
     if (used > executor->stack_limit)
     {
         exec_set_error_printf(executor, "nesting too deep (a function or eval that never ends?)");
