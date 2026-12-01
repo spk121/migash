@@ -48,6 +48,20 @@ A program embedding libmigash builds against the installed library with
 `pkg-config --cflags --libs migash` (see
 [embedding-builtins.md](embedding-builtins.md)).
 
+#### Making a release
+
+1. Set the version in `configure.ac` (`AC_INIT`) and `CMakeLists.txt`
+   (`project`), and the date in `NEWS.md` and the RPM changelog.
+2. Tag the commit (`git tag v0.0.1 && git push origin v0.0.1`) and publish a
+   GitHub release for the tag.
+3. The `Release` workflow (`.github/workflows/release.yml`) then runs
+   `make distcheck` on the tagged sources and attaches
+   `migash-VERSION.tar.gz` to the release, with its checksums in
+   `migash-VERSION.tar.gz.cksum` (POSIX `cksum` CRC and size) and
+   `migash-VERSION.tar.gz.sha256`. It fails if the tag (`vVERSION` or
+   `VERSION`) does not match the version in `configure.ac`. To redo the
+   files of an existing release, run the workflow by hand with its tag.
+
 ### Portability Testing (ISO C)
 ```bash
 cmake -B build-iso -DAPI_TYPE=ISO_C -DCMAKE_BUILD_TYPE=Debug
