@@ -85,7 +85,8 @@ MIGA_API bool frame_has_variable_cstr(const miga_frame_t *frame, const char *nam
  * associated with the current frame as a newly allocated string.  If the
  * variable exists but has no value, this will return an empty string (not
  * NULL).  If the variable does not exist, this will return an empty string
- * (not NULL).  Caller frees the returned string.
+ * (not NULL).  Caller frees the returned string
+ * with string_destroy().
  */
 MIGA_API string_t *frame_get_variable_value(miga_frame_t *frame, const string_t *name);
 MIGA_API string_t *frame_get_variable_cstr(miga_frame_t *frame, const char *name);
@@ -105,7 +106,8 @@ MIGA_API bool frame_variable_is_readonly_cstr(miga_frame_t *frame, const char *n
  * Returns the value of PS1 or PS2 for the current frame.
  * If the variable is not set, it returns a default value (e.g. "$ " for PS1
  * and "> " for PS2).
- * Caller frees the returned string.
+ * Caller frees the returned string
+ * with string_destroy().
  */
 MIGA_API string_t *frame_get_ps1(miga_frame_t *frame);
 MIGA_API string_t *frame_get_ps2(miga_frame_t *frame);
@@ -226,7 +228,8 @@ MIGA_API void frame_print_variables(miga_frame_t *frame, bool reusable_format, F
  * Returns the current value of IFS for the given frame.
  * If IFS is not set, returns the POSIX default: space, tab, newline (" \t\n").
  * If IFS is set to the empty string, returns an empty string.
- * Caller frees the returned string.
+ * Caller frees the returned string with string_destroy() (miga_free() for
+ * the _cstr form).
  *
  * @param frame  The execution frame.
  * @return A newly allocated string containing the IFS value.
@@ -249,9 +252,9 @@ MIGA_API char *frame_get_ifs_cstr(miga_frame_t *frame);
  * If the chdir() call fails, no variables are modified and the function
  * returns false.
  *
- * @note This is distinct from exec_set_working_directory(), which only sets
- *       the initial working directory before execution begins and does not
- *       call chdir() or modify PWD/OLDPWD.
+ * @note This is distinct from exec_set_working_directory_cstr(), which only
+ *       sets the initial working directory before execution begins and does
+ *       not call chdir() or modify PWD/OLDPWD.
  *
  * @param frame  The execution frame.
  * @param path   The target directory path.
@@ -318,7 +321,8 @@ MIGA_API void frame_set_arg0_cstr(miga_frame_t *frame, const char *new_arg0);
  * specified frame.  For example, index 0 corresponds to $0, index 1
  * corresponds to $1, etc.  If the index is greater than or equal to the
  * number of positional parameters, this will return an empty string (not
- * NULL).  Caller frees the returned string.
+ * NULL).  Caller frees the returned string
+ * with string_destroy().
  */
 MIGA_API string_t *frame_get_positional_param(const miga_frame_t *frame, int index);
 
@@ -647,9 +651,6 @@ MIGA_API miga_exec_status_t frame_execute_string_cstr(miga_frame_t *frame, const
  * @return MIGA_EXEC_STATUS_OK on success, MIGA_EXEC_STATUS_ERROR on error
  */
 MIGA_API miga_exec_status_t frame_execute_string_as_eval(miga_frame_t *frame, const string_t *command);
-#if 0 /* declared but not implemented */
-MIGA_API miga_exec_status_t frame_execute_string_as_eval_cstr(miga_frame_t *frame, const char *command);
-#endif
 
 MIGA_EXTERN_C_END
 

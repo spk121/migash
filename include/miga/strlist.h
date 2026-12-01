@@ -188,7 +188,7 @@ MIGA_API void strlist_clear(strlist_t *list);
  *  Returns a null-terminated array of C-strings representing the strings in the list.
  * The array and the C-strings are heap-allocated.
  * The number of strings is returned in out_size.
- * Caller must free the array and each C-string.
+ * Caller must free the array and each C-string, with miga_free().
  *
  * @param list The string list
  * @param out_size Pointer to receive the number of strings (optional, can be NULL)
@@ -201,7 +201,7 @@ MIGA_API char **strlist_to_cstr_array(const strlist_t *list, int *out_size);
  * The array and the C-strings are heap-allocated.
  * The number of strings is returned in out_size.
  * After this operation, the list is destroyed and set to NULL.
- * Caller must free the array and each C-string.
+ * Caller must free the array and each C-string, with miga_free().
  *
  * @param list Pointer to the list pointer (destroyed after operation)
  * @param out_size Pointer to receive the number of strings (optional, can be NULL)

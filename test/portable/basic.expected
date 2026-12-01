@@ -1,0 +1,28 @@
+1 hello helloworld 5 default alt
+2 ello hell o he
+3 3 one three four
+4 2 two three four
+[a][b][c]
+<p><q><r>
+5 42 3 3 28 1 8 16
+6 10
+7 if
+8 while/until 0
+ABCC
+9 group
+13
+10 3 arg
+11 in g: 3
+12 and
+13 or
+14 not
+15 str|42|    r|l  |
+16 first / second third
+> literal $x
+> expanded hello
+17 eval hello
+18 1 2
+19 *
+20 b val
+21 alias
+22 :

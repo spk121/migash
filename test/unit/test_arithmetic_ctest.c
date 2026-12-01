@@ -641,7 +641,7 @@ CTEST(test_arithmetic_comma)
 
     ArithmeticResult r = eval_expr(exp, "1,2,3");
     CTEST_ASSERT_EQ(ctest, r.failed, 0, "no error");
-    CTEST_ASSERT_EQ(ctest, r.value, 1, "1,2,3 returns first value");
+    CTEST_ASSERT_EQ(ctest, r.value, 3, "1,2,3 returns the last value");
     arithmetic_result_free(&r);
 
     exec_destroy(&exp);

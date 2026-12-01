@@ -5,8 +5,9 @@
 /* Must come first */
 #include "miga/migaconf.h"
 
-/* The allocator */
-#include "miga/mutex.h"
+/* The allocator: miga_free() for memory the library returns, the arena's
+ * lifecycle and statistics. (It includes miga/mutex.h, which is an
+ * implementation detail, not part of the API.) */
 #include "miga/xalloc.h"
 
 /* Primitive types */

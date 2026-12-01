@@ -248,6 +248,17 @@ for n in 999 128 4294967311; do
     assert_eq "ok" "$r" "kill -l $n fails without output"
 done
 
+# kill -l lists the signals in order of their numbers
+result=$($SH -c 'prev=0
+for w in $(kill -l); do
+    case $w in *")") continue ;; esac
+    n=$(kill -l "$w" 2>/dev/null) || continue
+    [ "$n" -gt "$prev" ] || { echo "$w ($n) after $prev"; exit; }
+    prev=$n
+done
+echo sorted' 2>&1)
+assert_eq "sorted" "$result" "kill -l lists signals in numeric order"
+
 # A trapped signal that arrives while a pipeline or subshell runs has its
 # action run as soon as that command completes, before the next command
 for c in 'kill -USR1 $$ | cat; echo after' '(kill -USR1 $$); echo after' \
@@ -276,5 +287,29 @@ assert_eq "1
 end" "$result" "break in a trap action leaves the loop"
 result=$($SH -c "trap 'continue' USR1; for i in 1 2; do kill -USR1 \$\$; echo no; done; echo end" 2>&1)
 assert_eq "end" "$result" "continue in a trap action goes on with the loop"
+
+# A command of a pipeline runs in a subshell: its traps are reset, so a
+# trapped signal sent to it takes the default action and ends it
+result=$($SH -c "trap 'echo caught' USR1; { sh -c 'kill -USR1 \$PPID'; echo x; } | cat; echo end" 2>/dev/null)
+assert_eq "end" "$result" "a pipeline command resets the parent's traps"
+
+# ... ignored signals stay ignored there
+result=$($SH -c "trap '' USR1; { sh -c 'kill -USR1 \$PPID'; echo x; } | cat" 2>&1)
+assert_eq "x" "$result" "a pipeline command keeps ignored signals ignored"
+
+# ... and it runs an EXIT trap it sets itself, but not the parent's
+result=$($SH -c "trap 'echo outer' EXIT; true | { trap 'echo inner' EXIT; echo body; }; echo after" 2>&1)
+assert_eq "body
+inner
+after
+outer" "$result" "a pipeline command runs only its own EXIT trap"
+
+# Any signal number below NSIG can be trapped, also one with no name in the
+# shell's table (a real-time signal on Linux); it used to abort the shell
+if [ "$(uname -s 2>/dev/null)" = Linux ]; then
+    result=$($SH -c "trap 'echo rt' 34; kill -34 \$\$; echo st=\$?" 2>&1)
+    assert_eq "rt
+st=0" "$result" "a real-time signal can be trapped by number"
+fi
 
 finish_tests

@@ -514,8 +514,10 @@ miga_export_status_t frame_export_variable(miga_frame_t *frame, const string_t *
 #endif
 
 #else
-    /* Platform doesn't support environment export */
-    return MIGA_EXPORT_STATUS_NOT_SUPPORTED;
+    /* ISO C has no way to change the process environment: the variable has
+     * the export attribute in the shell (export -p lists it), but external
+     * commands, which run through system(), do not see it. That is a limit
+     * of the configuration, not an error of the export command. */
 #endif
 
     return MIGA_EXPORT_STATUS_SUCCESS;

@@ -142,7 +142,7 @@ $(CONFIG_HEADER): include/miga/migaconf.h.in CMakeLists.txt
 # Source lists (mirroring the CMake structure)
 # --------------------------------------------------------------------------
 
-MGSHBASE_SOURCES := \
+MIGABASE_SOURCES := \
 src/getopt.c \
 src/glob_util.c \
 src/lib.c \
@@ -152,7 +152,7 @@ src/string_t.c \
 src/strlist.c \
 src/xalloc.c
 
-MGSHSTORE_SOURCES := \
+MIGASTORE_SOURCES := \
 src/alias.c \
 src/alias_array.c \
 src/alias_store.c \
@@ -170,7 +170,7 @@ src/trap_store.c \
 src/variable_map.c \
 src/variable_store.c
 
-MGSHLOGIC_SOURCES := \
+MIGALOGIC_SOURCES := \
 src/arithmetic.c \
 src/builtins.c \
 src/builtin_store.c \
@@ -204,37 +204,37 @@ CTEST_OBJ_SOURCE := test/ctest/ctest.c
 
 # Test sources
 BASE_TESTS := \
-test/mgsh/test_xalloc_ctest.c \
-test/mgsh/test_getopt_ctest.c \
-test/mgsh/test_string_ctest.c
+test/unit/test_xalloc_ctest.c \
+test/unit/test_getopt_ctest.c \
+test/unit/test_string_ctest.c
 
 STORE_TESTS := \
-test/mgsh/test_alist_ctest.c \
-test/mgsh/test_ast_ctest.c \
-test/mgsh/test_sig_act_ctest.c
+test/unit/test_alist_ctest.c \
+test/unit/test_ast_ctest.c \
+test/unit/test_sig_act_ctest.c
 
 LOGIC_TESTS := \
-	test/mgsh/test_alias_ctest.c \
-	test/mgsh/test_arithmetic_ctest.c \
-	test/mgsh/test_ast_heredoc_ctest.c \
-	test/mgsh/test_exec_ctest.c \
-	test/mgsh/test_fd_table_ctest.c \
-	test/mgsh/test_func_store_ctest.c \
-	test/mgsh/test_job_store_ctest.c \
-	test/mgsh/test_lexer_arith_exp_ctest.c \
-	test/mgsh/test_lexer_cmd_subst_ctest.c \
-	test/mgsh/test_lexer_heredoc_ctest.c \
-	test/mgsh/test_lexer_param_exp_ctest.c \
-	test/mgsh/test_lexer_quotes_ctest.c \
-	test/mgsh/test_parser_ctest.c \
-	test/mgsh/test_parser_gnode_ctest.c \
-	test/mgsh/test_pattern_removal_ctest.c \
-	test/mgsh/test_positional_params_ctest.c \
-	test/mgsh/test_string_list_ctest.c \
-	test/mgsh/test_token_array_ctest.c \
-	test/mgsh/test_token_ctest.c \
-	test/mgsh/test_tokenizer_ctest.c \
-	test/mgsh/test_variable_store_ctest.c
+	test/unit/test_alias_ctest.c \
+	test/unit/test_arithmetic_ctest.c \
+	test/unit/test_ast_heredoc_ctest.c \
+	test/unit/test_exec_ctest.c \
+	test/unit/test_fd_table_ctest.c \
+	test/unit/test_func_store_ctest.c \
+	test/unit/test_job_store_ctest.c \
+	test/unit/test_lexer_arith_exp_ctest.c \
+	test/unit/test_lexer_cmd_subst_ctest.c \
+	test/unit/test_lexer_heredoc_ctest.c \
+	test/unit/test_lexer_param_exp_ctest.c \
+	test/unit/test_lexer_quotes_ctest.c \
+	test/unit/test_parser_ctest.c \
+	test/unit/test_parser_gnode_ctest.c \
+	test/unit/test_pattern_removal_ctest.c \
+	test/unit/test_positional_params_ctest.c \
+	test/unit/test_string_list_ctest.c \
+	test/unit/test_token_array_ctest.c \
+	test/unit/test_token_ctest.c \
+	test/unit/test_tokenizer_ctest.c \
+	test/unit/test_variable_store_ctest.c
 
 ALL_TEST_SOURCES := $(BASE_TESTS) $(STORE_TESTS) $(LOGIC_TESTS)
 
@@ -242,9 +242,9 @@ ALL_TEST_SOURCES := $(BASE_TESTS) $(STORE_TESTS) $(LOGIC_TESTS)
 # Object files
 # --------------------------------------------------------------------------
 
-BASE_OBJS := $(addprefix $(OBJ_DIR)/,$(MGSHBASE_SOURCES:.c=.o))
-STORE_OBJS := $(addprefix $(OBJ_DIR)/,$(MGSHSTORE_SOURCES:.c=.o))
-LOGIC_OBJS := $(addprefix $(OBJ_DIR)/,$(MGSHLOGIC_SOURCES:.c=.o))
+BASE_OBJS := $(addprefix $(OBJ_DIR)/,$(MIGABASE_SOURCES:.c=.o))
+STORE_OBJS := $(addprefix $(OBJ_DIR)/,$(MIGASTORE_SOURCES:.c=.o))
+LOGIC_OBJS := $(addprefix $(OBJ_DIR)/,$(MIGALOGIC_SOURCES:.c=.o))
 MAIN_OBJS := $(addprefix $(OBJ_DIR)/,$(MAIN_SOURCE:.c=.o))
 CTEST_OBJ := $(OBJ_DIR)/test/ctest/ctest.o
 
@@ -300,7 +300,7 @@ migash: $(BIN_DIR)/migash
 # Test executables
 # --------------------------------------------------------------------------
 
-# Base tests: only depend on mgshbase
+# Base tests: only depend on migabase
 define BUILD_BASE_TEST
 $(TEST_DIR)/$(notdir $(basename $1)): $1 $(CTEST_OBJ) $(LOGIC_LIB) $(STORE_LIB) $(BASE_LIB)
 	@test -n "$(@D)" && $(MKDIR) $(@D) || true
@@ -308,7 +308,7 @@ $(TEST_DIR)/$(notdir $(basename $1)): $1 $(CTEST_OBJ) $(LOGIC_LIB) $(STORE_LIB) 
 	  -L$(LIB_DIR) -Wl,--start-group -lmigalogic -lmigastore -lmigabase -Wl,--end-group -lm $(LDFLAGS)
 endef
 
-# Store tests: depend on mgshstore and mgshbase
+# Store tests: depend on migastore and migabase
 define BUILD_STORE_TEST
 $(TEST_DIR)/$(notdir $(basename $1)): $1 $(CTEST_OBJ) $(LOGIC_LIB) $(STORE_LIB) $(BASE_LIB)
 	@test -n "$(@D)" && $(MKDIR) $(@D) || true
@@ -388,7 +388,7 @@ coverage: all check
 	  --output-file coverage.info
 	@lcov --extract coverage.info '*/src/*.c' --output-file coverage.filtered.info
 	@genhtml coverage.filtered.info --output-directory coverage_report \
-	  --title "mgsh Coverage" --branch-coverage --legend
+	  --title "migash Coverage" --branch-coverage --legend
 	@echo "Coverage report generated in coverage_report/"
 
 .PHONY: wtf
@@ -406,7 +406,7 @@ wtf:
 
 help:
 	@echo "Usage:"
-	@echo "  make                    # Build mgsh (default: Release, POSIX)"
+	@echo "  make                    # Build migash (default: Release, POSIX)"
 	@echo "  make BUILD_TYPE=Debug   # Debug build with shared libs"
 	@echo "  make API_TYPE=ISO_C     # Strict ISO C mode"
 	@echo "  make ENABLE_SANITIZERS=1# Build with ASan/UBSan"

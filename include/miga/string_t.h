@@ -101,7 +101,7 @@ MIGA_API void string_destroy(string_t **str);
 /*
  * Returns the internal C-string data and releases ownership of it.
  * If the string was used with small string optimization, a new heap allocation is made.
- * Caller frees.
+ * Caller frees, with miga_free().
  */
 MIGA_API char *string_release(string_t **str);
 

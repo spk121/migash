@@ -149,4 +149,25 @@ result=$((
 ))
 assert_eq "6" "$result" "arithmetic expression over several lines"
 
+# Overflow wraps around, and shift counts are taken modulo the width, as in
+# dash and bash; LONG_MIN / -1 is LONG_MIN (it used to kill the shell with
+# SIGFPE). These assume 64-bit arithmetic.
+if [ "$((9223372036854775807 + 1))" = "-9223372036854775808" ]; then
+    assert_eq "-9223372036854775808" "$((9223372036854775807 + 1))" "addition wraps around"
+    assert_eq "-2" "$((9223372036854775807 * 2))" "multiplication wraps around"
+    assert_eq "1 -9223372036854775808 -2" "$((1 << 64)) $((1 << -1)) $((-1 << 1))" "shift counts wrap"
+    SH="${TEST_SHELL:-sh}"
+    result=$($SH -c 'x=$((-9223372036854775807 - 1)); echo $((x / -1)) $((x % -1))' 2>&1)
+    assert_eq "-9223372036854775808 0" "$result" "LONG_MIN / -1 and % -1"
+fi
+
+# The comma operator (not required by POSIX, but in C, dash's ash ancestors,
+# ksh and bash) evaluates both sides and gives the right one; an assignment
+# does not take in the comma after it
+result=$(SH="${TEST_SHELL:-sh}"; $SH -c 'echo $((1, 2)) $((y=1, y+1)) $((x=5, x<<=2)) $((a=1, b=2, a+b))' 2>/dev/null)
+case $result in
+    "") ;; # a shell without the comma operator
+    *) assert_eq "2 2 20 3" "$result" "the comma operator gives its right operand" ;;
+esac
+
 finish_tests

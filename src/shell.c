@@ -213,18 +213,6 @@ void shell_cleanup(void *sh_ptr)
     free(sh);
 }
 
-// TODO: Implement these functions for REPL and script execution
-sh_status_t shell_feed_line(shell_t *sh, const char *line, int line_num)
-{
-    Expects_not_null(sh);
-    Expects_not_null(line);
-    (void)line_num; // unused for now
-
-    // TODO: Implement lexer -> parser -> executor pipeline
-    // For now, just return OK
-    return SH_OK;
-}
-
 static sh_status_t shell_execute_script_file(shell_t *sh)
 {
     Expects_not_null(sh);
@@ -374,16 +362,6 @@ void shell_reset_error(shell_t *sh)
     Expects_not_null(sh->executor);
 
     exec_clear_error(sh->executor);
-}
-
-sh_status_t shell_run_script(shell_t *sh, const char *script)
-{
-    Expects_not_null(sh);
-    Expects_not_null(script);
-
-    // TODO: Implement script execution
-    // Parse entire script buffer and execute
-    return SH_OK;
 }
 
 const char *shell_get_ps1(const shell_t *sh)

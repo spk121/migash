@@ -798,6 +798,11 @@ void xfree(void *p)
 }
 #endif
 
+void miga_free(void *p)
+{
+    xfree(p);
+}
+
 /**
  * Preps the singleton internal memory arena to its initial state.
  */

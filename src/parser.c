@@ -1039,14 +1039,39 @@ parse_status_t gparse_command(parser_t *parser, gnode_t **out_node)
  *                  | until_clause
  * ============================================================================
  */
+/* Compound commands nested deeper than any real script needs are a syntax
+ * error: parsing them, and later running and freeing them, recurses on the
+ * C stack */
+#define PARSER_MAX_DEPTH 1000
+
+static parse_status_t gparse_compound_command_impl(parser_t *parser, gnode_t **out_node);
+
 parse_status_t gparse_compound_command(parser_t *parser, gnode_t **out_node)
 {
     Expects_not_null(parser);
     Expects_not_null(out_node);
 
     *out_node = NULL;
+    if (parser->depth >= PARSER_MAX_DEPTH)
+    {
+        parser_set_error(parser, "compound commands nested too deeply");
+        return PARSE_ERROR;
+    }
+    parser->depth++;
+    parse_status_t status = gparse_compound_command_impl(parser, out_node);
+    parser->depth--;
+    return status;
+}
+
+static parse_status_t gparse_compound_command_impl(parser_t *parser, gnode_t **out_node)
+{
+
+    *out_node = NULL;
     parser_token_info_t info = parser_current_token_info(parser);
-    Expects(info.valid);
+    /* The input can end where a command is still needed (after "!", for
+     * one): more input may complete it */
+    if (!info.valid)
+        return PARSE_INCOMPLETE;
     token_type_t t = token_get_type(info.token);
 
     /* Try promoting TOKEN_WORD to reserved words for compound commands */
@@ -1733,6 +1758,8 @@ parse_status_t gparse_case_item_ns(parser_t *parser, gnode_t **out_node)
  *                  |     pattern_list ')' compound_list DSEMI linebreak
  *                  | '(' pattern_list ')' linebreak     DSEMI linebreak
  *                  | '(' pattern_list ')' compound_list DSEMI linebreak
+ *
+ * where DSEMI may also be SEMI_AND (';&', fall through to the next item)
  * ============================================================================
  */
 parse_status_t gparse_case_item(parser_t *parser, gnode_t **out_node)
@@ -1809,10 +1836,11 @@ parse_status_t gparse_case_item(parser_t *parser, gnode_t **out_node)
         return PARSE_OK;
     }
 
-    /* DSEMI */
-    if (parser_current_token_type(parser) != TOKEN_DSEMI)
+    /* DSEMI or SEMI_AND */
+    if (parser_current_token_type(parser) != TOKEN_DSEMI &&
+        parser_current_token_type(parser) != TOKEN_SEMIAND)
     {
-        parser_set_error(parser, "Expected ';;' after case item");
+        parser_set_error(parser, "Expected ';;' or ';&' after case item");
         g_node_destroy(&node);
         if (lparen)
             g_node_destroy(&lparen);
@@ -2112,9 +2140,23 @@ parse_status_t gparse_else_part(parser_t *parser, gnode_t **out_node)
             return status;
         }
 
-        /* Optional else_part */
+        /* Optional else_part. Each elif recurses here, so a long elif chain
+         * counts toward the nesting limit like nested compound commands. */
         gnode_t *else_part = NULL;
+        if (parser->depth >= PARSER_MAX_DEPTH)
+        {
+            parser_set_error(parser, "compound commands nested too deeply");
+            g_node_destroy(&node);
+            g_node_destroy(&elif_tok);
+            g_node_destroy(&cond);
+            g_node_destroy(&then_tok);
+            g_node_destroy(&then_body);
+            return PARSE_ERROR;
+        }
+        /* (PARSE_ERROR from gparse_else_part() means there is no else part) */
+        parser->depth++;
         status = gparse_else_part(parser, &else_part);
+        parser->depth--;
 
         /* Store semantic parts: cond, then_body, optional else_part */
         /* Discard syntactic tokens (elif_tok, then_tok) */

@@ -125,7 +125,6 @@ TAGS
 GPATH
 GRTAGS
 GTAGS
-.dir-locals.el
 
 # ============================================================================
 # GCC / Clang coverage & profiling

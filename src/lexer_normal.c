@@ -17,7 +17,7 @@ static const char normal_mode_operators[TOKEN_TYPE_COUNT][4] = {
     [TOKEN_DSEMI] = ";;",      [TOKEN_DLESS] = "<<",    [TOKEN_DGREAT] = ">>",
     [TOKEN_LESSAND] = "<&",    [TOKEN_GREATAND] = ">&", [TOKEN_LESSGREAT] = "<>",
     [TOKEN_CLOBBER] = ">|",    [TOKEN_PIPE] = "|",      [TOKEN_SEMI] = ";",
-    [TOKEN_AMPER] = "&",       [TOKEN_LPAREN] = "(",    [TOKEN_RPAREN] = ")",
+    [TOKEN_SEMIAND] = ";&",    [TOKEN_AMPER] = "&",       [TOKEN_LPAREN] = "(",    [TOKEN_RPAREN] = ")",
     [TOKEN_GREATER] = ">",     [TOKEN_LESS] = "<",
 };
 
@@ -271,6 +271,10 @@ static heredoc_process_result_t try_process_heredoc(lexer_t *lx)
     /* The whole delimiter word is needed before anything is consumed */
     if (heredoc_delimiter_continues(lx, lx->pos + (lexer_peek_ahead(lx, 2) == '-' ? 3 : 2)))
         return HEREDOC_PROCESS_RESULT_INCOMPLETE;
+
+    /* A word just before the operator ("cat<<EOF") ends there */
+    if (lx->in_word)
+        lexer_finalize_word(lx);
 
     lexer_advance_n_chars(lx, 2); // consume <<
 

@@ -4,6 +4,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 
 #include "arithmetic.h"
@@ -27,8 +28,41 @@ typedef struct {
      * side of && / ||, or the untaken branch of ?:). Assignments are then
      * not stored and division by zero is not an error, per POSIX. */
     int suppress_side_effects;
+    /* How deeply parse_expression() is nested (parentheses and unary
+     * operators recurse); limited so that the C stack does not overflow */
+    int depth;
     miga_frame_t *frame;
 } math_parser_t;
+
+/* Shell arithmetic is done in signed long, wrapping around on overflow as
+ * other shells do in practice. In C, signed overflow, shifting by a negative
+ * or too large count, and LONG_MIN / -1 are undefined (the last one kills
+ * the process with SIGFPE on x86), so they are spelled out here: sums,
+ * differences and products in unsigned arithmetic, shift counts taken modulo
+ * the width of long (1<<64 is 1 and 1<<-1 is LONG_MIN, as in dash and bash),
+ * and LONG_MIN / -1 is LONG_MIN with remainder 0. */
+#define MATH_LONG_BITS ((int)(sizeof(long) * CHAR_BIT))
+
+static long math_add(long a, long b) { return (long)((unsigned long)a + (unsigned long)b); }
+static long math_sub(long a, long b) { return (long)((unsigned long)a - (unsigned long)b); }
+static long math_mul(long a, long b) { return (long)((unsigned long)a * (unsigned long)b); }
+static long math_neg(long a) { return (long)(0UL - (unsigned long)a); }
+static long math_shl(long a, long b)
+{
+    return (long)((unsigned long)a << ((unsigned long)b & (unsigned long)(MATH_LONG_BITS - 1)));
+}
+static long math_shr(long a, long b)
+{
+    /* >> of a negative value is an arithmetic shift with the compilers the
+     * shell supports (implementation-defined, not undefined) */
+    return a >> ((unsigned long)b & (unsigned long)(MATH_LONG_BITS - 1));
+}
+/* The divisor must not be 0 */
+static long math_div(long a, long b) { return b == -1 ? math_neg(a) : a / b; }
+static long math_mod(long a, long b) { return b == -1 ? 0 : a % b; }
+
+/* Deeper nesting than any real expression needs */
+#define MATH_MAX_DEPTH 1000
 
 // Token types for arithmetic lexer
 typedef enum {
@@ -92,6 +126,7 @@ static void parser_init(math_parser_t *parser, miga_frame_t *frame, const string
     parser->input = string_create_from(input);
     parser->pos = 0;
     parser->suppress_side_effects = 0;
+    parser->depth = 0;
     parser->frame = frame;
 }
 
@@ -134,11 +169,11 @@ static math_token_t get_token(math_parser_t *parser) {
                 while (parser->pos < len) {
                     char h = string_at(parser->input, parser->pos);
                     if (h >= '0' && h <= '9') {
-                        value = value * 16 + (h - '0');
+                        value = (long)((unsigned long)value * 16 + (unsigned long)(h - '0'));
                     } else if (h >= 'a' && h <= 'f') {
-                        value = value * 16 + (h - 'a' + 10);
+                        value = (long)((unsigned long)value * 16 + (unsigned long)(h - 'a' + 10));
                     } else if (h >= 'A' && h <= 'F') {
-                        value = value * 16 + (h - 'A' + 10);
+                        value = (long)((unsigned long)value * 16 + (unsigned long)(h - 'A' + 10));
                     } else {
                         break;
                     }
@@ -150,7 +185,7 @@ static math_token_t get_token(math_parser_t *parser) {
                 while (parser->pos < len) {
                     char o = string_at(parser->input, parser->pos);
                     if (o >= '0' && o <= '7') {
-                        value = value * 8 + (o - '0');
+                        value = (long)((unsigned long)value * 8 + (unsigned long)(o - '0'));
                     } else {
                         break;
                     }
@@ -165,7 +200,7 @@ static math_token_t get_token(math_parser_t *parser) {
             while (parser->pos < len) {
                 char d = string_at(parser->input, parser->pos);
                 if (d >= '0' && d <= '9') {
-                    value = value * 10 + (d - '0');
+                    value = (long)((unsigned long)value * 10 + (unsigned long)(d - '0'));
                 } else {
                     break;
                 }
@@ -396,7 +431,18 @@ static bool is_right_associative(math_token_type_t type) {
 
 // Unified expression parser using precedence climbing
 // Handles unary operators, binary operators, ternary operator, and comma operator
+static ArithmeticResult parse_expression_impl(math_parser_t *parser, int min_precedence);
+
 static ArithmeticResult parse_expression(math_parser_t *parser, int min_precedence) {
+    if (parser->depth >= MATH_MAX_DEPTH)
+        return make_error("expression nested too deeply");
+    parser->depth++;
+    ArithmeticResult result = parse_expression_impl(parser, min_precedence);
+    parser->depth--;
+    return result;
+}
+
+static ArithmeticResult parse_expression_impl(math_parser_t *parser, int min_precedence) {
     ArithmeticResult left;
 
     // Handle unary operators (prefix)
@@ -413,7 +459,7 @@ static ArithmeticResult parse_expression(math_parser_t *parser, int min_preceden
 
         switch (unary_op) {
             case MATH_TOKEN_PLUS:        /* No-op */ break;
-            case MATH_TOKEN_MINUS:       expr.value = -expr.value; break;
+            case MATH_TOKEN_MINUS:       expr.value = math_neg(expr.value); break;
             case MATH_TOKEN_BIT_NOT:     expr.value = ~expr.value; break;
             case MATH_TOKEN_LOGICAL_NOT: expr.value = !expr.value; break;
             default: break;
@@ -450,8 +496,9 @@ static ArithmeticResult parse_expression(math_parser_t *parser, int min_preceden
                 arithmetic_result_free(&left);
                 return right;
             }
-            // Comma operator: evaluate both, discard right, return left
-            arithmetic_result_free(&right);
+            // Comma operator: evaluate both, the value is the right one
+            arithmetic_result_free(&left);
+            left = right;
             continue;
         }
 
@@ -523,7 +570,7 @@ static ArithmeticResult parse_expression(math_parser_t *parser, int min_preceden
         // Apply the operator
         switch (op) {
             case MATH_TOKEN_MULTIPLY:
-                left.value *= right.value;
+                left.value = math_mul(left.value, right.value);
                 break;
             case MATH_TOKEN_DIVIDE:
                 if (right.value == 0) {
@@ -535,7 +582,7 @@ static ArithmeticResult parse_expression(math_parser_t *parser, int min_preceden
                     arithmetic_result_free(&right);
                     return make_error("Division by zero");
                 }
-                left.value /= right.value;
+                left.value = math_div(left.value, right.value);
                 break;
             case MATH_TOKEN_MODULO:
                 if (right.value == 0) {
@@ -547,19 +594,19 @@ static ArithmeticResult parse_expression(math_parser_t *parser, int min_preceden
                     arithmetic_result_free(&right);
                     return make_error("Modulo by zero");
                 }
-                left.value %= right.value;
+                left.value = math_mod(left.value, right.value);
                 break;
             case MATH_TOKEN_PLUS:
-                left.value += right.value;
+                left.value = math_add(left.value, right.value);
                 break;
             case MATH_TOKEN_MINUS:
-                left.value -= right.value;
+                left.value = math_sub(left.value, right.value);
                 break;
             case MATH_TOKEN_LEFT_SHIFT:
-                left.value <<= right.value;
+                left.value = math_shl(left.value, right.value);
                 break;
             case MATH_TOKEN_RIGHT_SHIFT:
-                left.value >>= right.value;
+                left.value = math_shr(left.value, right.value);
                 break;
             case MATH_TOKEN_LESS:
                 left.value = left.value < right.value;
@@ -678,7 +725,9 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
         math_token_type_t assign_type = op_token.type;
         free_token(&op_token);
 
-        ArithmeticResult right = parse_expression(parser, 0);
+        /* The value is an assignment expression: everything but the comma
+         * operator (x = 1, y = 2 is two assignments) */
+        ArithmeticResult right = parse_expression(parser, 2);
         if (right.failed)
         {
             string_destroy(&var_name);
@@ -697,7 +746,7 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
         switch (assign_type)
         {
         case MATH_TOKEN_MULTIPLY_ASSIGN:
-            value = var_num * value;
+            value = math_mul(var_num, value);
             break;
         case MATH_TOKEN_DIVIDE_ASSIGN:
             if (value == 0 && parser->suppress_side_effects)
@@ -708,7 +757,7 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
                 arithmetic_result_free(&right);
                 return make_error("Division by zero in assignment");
             }
-            value = var_num / value;
+            value = math_div(var_num, value);
             break;
         case MATH_TOKEN_MODULO_ASSIGN:
             if (value == 0 && parser->suppress_side_effects)
@@ -719,19 +768,19 @@ static ArithmeticResult parse_primary(math_parser_t *parser)
                 arithmetic_result_free(&right);
                 return make_error("Modulo by zero in assignment");
             }
-            value = var_num % value;
+            value = math_mod(var_num, value);
             break;
         case MATH_TOKEN_PLUS_ASSIGN:
-            value = var_num + value;
+            value = math_add(var_num, value);
             break;
         case MATH_TOKEN_MINUS_ASSIGN:
-            value = var_num - value;
+            value = math_sub(var_num, value);
             break;
         case MATH_TOKEN_LEFT_SHIFT_ASSIGN:
-            value = var_num << value;
+            value = math_shl(var_num, value);
             break;
         case MATH_TOKEN_RIGHT_SHIFT_ASSIGN:
-            value = var_num >> value;
+            value = math_shr(var_num, value);
             break;
         case MATH_TOKEN_AND_ASSIGN:
             value = var_num & value;

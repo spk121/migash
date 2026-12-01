@@ -205,13 +205,18 @@ cd build-debug/test
 
 ### Test Organization
 
-- **Unit tests** (`test/mgsh/*_ctest.c`) link the library's object files
+- **Unit tests** (`test/unit/*_ctest.c`) link the library's object files
   directly, so that they can reach internal functions the library hides.
 - **Embedding tests** (`test/embed/`) are host programs: they use only
   `libmigash.h` and link the library as an embedding program would.
 - **Shell conformance scripts** (`test/sh/`) run under the built `migash`
   (`sh test/sh/run_tests.sh path/to/migash`), as do the interactive tests in
   `test/interactive/`, which drive the shell through a pseudo-terminal.
+  They need the POSIX configuration.
+- **The portable smoke test** (`test/portable/basic.sh`, with its expected
+  output in `basic.expected`) uses only what every configuration supports, so it
+  runs under the UCRT and ISO C builds too (`sh test/portable/run.sh
+  path/to/migash`).
 
 ## Common Workflows
 

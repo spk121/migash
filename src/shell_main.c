@@ -157,29 +157,33 @@ static shell_mode_t compute_shell_mode(int c_flag, int s_flag, int i_flag, const
     return mode;
 }
 
+static void print_usage_to(FILE *out, const char *p)
+{
+    fprintf(out, "Usage: %s [options] [command_file [argument ...]]\n", p);
+    fprintf(out, "       %s [options] -c command_string [command_name [argument ...]]\n", p);
+    fprintf(out, "       %s [options] -s [argument ...]\n", p);
+    fprintf(out, "       %s --version | --help\n", p);
+    fprintf(out, "\nOptions (can use - or + prefix):\n");
+    fprintf(out, "  -a/+a           allexport\n");
+    fprintf(out, "  -b/+b           notify\n");
+    fprintf(out, "  -C/+C           noclobber\n");
+    fprintf(out, "  -e/+e           errexit\n");
+    fprintf(out, "  -f/+f           noglob\n");
+    fprintf(out, "  -i/+i           interactive\n");
+    fprintf(out, "  -m/+m           monitor\n");
+    fprintf(out, "  -n/+n           noexec\n");
+    fprintf(out, "  -u/+u           nounset\n");
+    fprintf(out, "  -v/+v           verbose\n");
+    fprintf(out, "  -x/+x           xtrace\n");
+    fprintf(out, "  -o/+o option    set/unset named option\n");
+    fprintf(out, "\nOptions (- prefix only):\n");
+    fprintf(out, "  -c command      command string mode\n");
+    fprintf(out, "  -s              read from stdin\n");
+}
+
 static void print_usage(const string_t *prog)
 {
-    const char *p = string_cstr(prog);
-    fprintf(stderr, "Usage: %s [options] [command_file [argument ...]]\n", p);
-    fprintf(stderr, "       %s [options] -c command_string [command_name [argument ...]]\n", p);
-    fprintf(stderr, "       %s [options] -s [argument ...]\n", p);
-    fprintf(stderr, "       %s --version\n", p);
-    fprintf(stderr, "\nOptions (can use - or + prefix):\n");
-    fprintf(stderr, "  -a/+a           allexport\n");
-    fprintf(stderr, "  -b/+b           (b flag)\n");
-    fprintf(stderr, "  -C/+C           noclobber\n");
-    fprintf(stderr, "  -e/+e           errexit\n");
-    fprintf(stderr, "  -f/+f           noglob\n");
-    fprintf(stderr, "  -i/+i           interactive\n");
-    fprintf(stderr, "  -m/+m           monitor\n");
-    fprintf(stderr, "  -n/+n           noexec\n");
-    fprintf(stderr, "  -u/+u           nounset\n");
-    fprintf(stderr, "  -v/+v           verbose\n");
-    fprintf(stderr, "  -x/+x           xtrace\n");
-    fprintf(stderr, "  -o/+o option    set/unset named option\n");
-    fprintf(stderr, "\nOptions (- prefix only):\n");
-    fprintf(stderr, "  -c command      command string mode\n");
-    fprintf(stderr, "  -s              read from stdin\n");
+    print_usage_to(stderr, string_cstr(prog));
 }
 
 int exec_shell_main(int argc, char **argv, exec_init_fn_t init, void *context)
@@ -188,6 +192,12 @@ int exec_shell_main(int argc, char **argv, exec_init_fn_t init, void *context)
     if (argc >= 2 && strcmp(argv[1], "--version") == 0)
     {
         printf("migash %s\n", MIGA_VERSION);
+        return fflush(stdout) == 0 && !ferror(stdout) ? 0 : 1;
+    }
+    /* --help, likewise: the usage, on standard output */
+    if (argc >= 2 && strcmp(argv[1], "--help") == 0)
+    {
+        print_usage_to(stdout, argv[0] ? argv[0] : "migash");
         return fflush(stdout) == 0 && !ferror(stdout) ? 0 : 1;
     }
 

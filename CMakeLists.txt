@@ -456,34 +456,34 @@ target_include_directories(ctest_obj PUBLIC
 )
 
 set(MIGASH_UNIT_TEST_SOURCES
-    test/mgsh/test_alias_ctest.c
-    test/mgsh/test_alist_ctest.c
-    test/mgsh/test_arithmetic_ctest.c
-    test/mgsh/test_ast_ctest.c
-    test/mgsh/test_ast_heredoc_ctest.c
-    test/mgsh/test_exec_ctest.c
-    test/mgsh/test_fd_table_ctest.c
-    test/mgsh/test_func_store_ctest.c
-    test/mgsh/test_getopt_ctest.c
-    test/mgsh/test_job_store_ctest.c
-    test/mgsh/test_lexer_arith_exp_ctest.c
-    test/mgsh/test_lexer_cmd_subst_ctest.c
-    test/mgsh/test_lexer_heredoc_ctest.c
-    test/mgsh/test_lexer_param_exp_ctest.c
-    test/mgsh/test_lexer_quotes_ctest.c
-    test/mgsh/test_memory_leak_ctest.c
-    test/mgsh/test_parser_ctest.c
-    test/mgsh/test_parser_gnode_ctest.c
-    test/mgsh/test_pattern_removal_ctest.c
-    test/mgsh/test_positional_params_ctest.c
-    test/mgsh/test_sig_act_ctest.c
-    test/mgsh/test_string_ctest.c
-    test/mgsh/test_string_list_ctest.c
-    test/mgsh/test_token_array_ctest.c
-    test/mgsh/test_token_ctest.c
-    test/mgsh/test_tokenizer_ctest.c
-    test/mgsh/test_variable_store_ctest.c
-    test/mgsh/test_xalloc_ctest.c
+    test/unit/test_alias_ctest.c
+    test/unit/test_alist_ctest.c
+    test/unit/test_arithmetic_ctest.c
+    test/unit/test_ast_ctest.c
+    test/unit/test_ast_heredoc_ctest.c
+    test/unit/test_exec_ctest.c
+    test/unit/test_fd_table_ctest.c
+    test/unit/test_func_store_ctest.c
+    test/unit/test_getopt_ctest.c
+    test/unit/test_job_store_ctest.c
+    test/unit/test_lexer_arith_exp_ctest.c
+    test/unit/test_lexer_cmd_subst_ctest.c
+    test/unit/test_lexer_heredoc_ctest.c
+    test/unit/test_lexer_param_exp_ctest.c
+    test/unit/test_lexer_quotes_ctest.c
+    test/unit/test_memory_leak_ctest.c
+    test/unit/test_parser_ctest.c
+    test/unit/test_parser_gnode_ctest.c
+    test/unit/test_pattern_removal_ctest.c
+    test/unit/test_positional_params_ctest.c
+    test/unit/test_sig_act_ctest.c
+    test/unit/test_string_ctest.c
+    test/unit/test_string_list_ctest.c
+    test/unit/test_token_array_ctest.c
+    test/unit/test_token_ctest.c
+    test/unit/test_tokenizer_ctest.c
+    test/unit/test_variable_store_ctest.c
+    test/unit/test_xalloc_ctest.c
 )
 
 foreach(test_src ${MIGASH_UNIT_TEST_SOURCES})
@@ -525,6 +525,21 @@ add_test(NAME migash_version COMMAND migash --version)
 set_tests_properties(migash_version PROPERTIES
     PASS_REGULAR_EXPRESSION "^migash ${PROJECT_VERSION}\n$"
     TIMEOUT 60)
+add_test(NAME migash_help COMMAND migash --help)
+set_tests_properties(migash_help PROPERTIES
+    PASS_REGULAR_EXPRESSION "^Usage: "
+    TIMEOUT 60)
+
+# A smoke test of the shell language that every configuration can run (the
+# conformance scripts in test/sh/ need command substitution and pipelines,
+# so they run only in the POSIX configuration)
+add_test(NAME portable_basic
+    COMMAND ${CMAKE_COMMAND}
+        -DSHELL=$<TARGET_FILE:migash>
+        -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/test/portable/basic.sh
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/test/portable/basic.expected
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/portable/compare.cmake)
+set_tests_properties(portable_basic PROPERTIES TIMEOUT 60)
 
 # Embedding tests: host programs that use only the public header and link
 # against the library, as a program embedding libmigash would.

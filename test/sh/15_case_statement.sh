@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test: case statement (POSIX 2.9.4)
 # Covers simple patterns, multiple patterns per branch, quoting,
-# pattern matching rules, nested cases, fall-through (;; vs ;& / ;& not POSIX),
+# pattern matching rules, nested cases, fall-through (;; vs ;&, POSIX.1-2024),
 # and special/edge cases.
 
 . "$(dirname "$0")/test_helpers.sh"
@@ -192,5 +192,32 @@ result=$(case x in x) echo one; echo two
 esac)
 assert_eq "one
 two" "$result" "last item without ;; runs all its commands"
+
+# ;& (POSIX.1-2024) goes on to the next item's body without matching it. The
+# tests run in a child shell, since older shells (dash) reject ;& as a syntax
+# error, which would end this script.
+SH="${TEST_SHELL:-sh}"
+result=$($SH -c 'case a in a) echo 1;& b) echo 2;& c) echo 3;; d) echo 4;; esac' 2>&1)
+assert_eq "1
+2
+3" "$result" ";& falls through until an item ending in ;;"
+result=$($SH -c 'case b in a) echo 1;& b) echo 2;& c) echo 3;& esac' 2>&1)
+assert_eq "2
+3" "$result" ";& on the last item ends the case"
+result=$($SH -c 'case x in x) ;& y) echo y;; esac' 2>&1)
+assert_eq "y" "$result" ";& after an empty body"
+result=$($SH -c 'case a in (a) false;& (b) echo "fell $?";; esac' 2>&1)
+assert_eq "fell 1" "$result" ";& keeps the status of the previous body"
+result=$($SH -c 'for i in 1 2; do case a in a) echo in; break;& b) echo no;; esac; done' 2>&1)
+assert_eq "in" "$result" "break in a ;& body stops the fall-through"
+result=$($SH -c 'f() { case a in a) return 4;& b) echo no;; esac; }; f; echo "st=$?"' 2>&1)
+assert_eq "st=4" "$result" "return in a ;& body stops the fall-through"
+result=$($SH -c 'case a in
+a) echo one
+   ;&
+b) echo two ;;
+esac' 2>&1)
+assert_eq "one
+two" "$result" ";& on a line of its own"
 
 finish_tests

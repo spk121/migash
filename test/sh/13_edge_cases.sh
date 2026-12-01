@@ -470,4 +470,59 @@ for c in 'true' 'f() { :; }; f'; do
 done
 rm -f "$RG"
 
+# "!" with no command after it is a syntax error (bash accepts it), not a crash
+$SH -c '!' >/dev/null 2>&1
+st=$?
+case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
+assert_eq "ok" "$r" "a lone ! fails without crashing"
+
+# A shell error in a function body (here a readonly assignment, a special
+# builtin error) ends a non-interactive shell, as it would outside a function
+result=$($SH -c 'readonly r=0; f() { r=1; echo no; }; f; echo after' 2>/dev/null; echo "st=$?")
+case $result in st=0|*no*|*after*) r="$result" ;; *) r=ok ;; esac
+assert_eq "ok" "$r" "an error in a function body is not ignored"
+result=$($SH -c 'f() { echo ${x?unset}; echo no; }; f; echo after' 2>/dev/null; echo "st=$?")
+case $result in st=0|*no*|*after*) r="$result" ;; *) r=ok ;; esac
+assert_eq "ok" "$r" "an expansion error in a function body is not ignored"
+
+# A function (or eval) that calls itself without end is stopped with an error
+# before it overflows the stack (dash has a similar limit; bash crashes)
+for c in 'f() { f; }; f' 'f() { eval f; }; f'; do
+    $SH -c "$c" >/dev/null 2>&1
+    st=$?
+    case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
+    assert_eq "ok" "$r" "endless recursion fails without crashing ($c)"
+done
+
+# Absurdly deep nesting in the source is an error, not a stack overflow
+DEEP=$(mktemp)
+for kind in paren arith; do
+    awk -v k=$kind 'BEGIN { n = 30000; s = ""
+        for (i = 0; i < n; i++) s = s "("
+        s = s (k == "arith" ? "1" : "true")
+        for (i = 0; i < n; i++) s = s ")"
+        if (k == "arith") s = "echo $((" s "))"
+        print s }' >"$DEEP"
+    $SH "$DEEP" >/dev/null 2>&1
+    st=$?
+    case $st in 1|2) r=ok ;; *) r="st=$st" ;; esac
+    assert_eq "ok" "$r" "nesting 30000 deep fails without crashing ($kind)"
+done
+# ... and so does an elif chain that long (each elif nests in the parser),
+# while a chain of a few hundred still works
+for n in 300 30000; do
+    awk -v n=$n 'BEGIN { s = "x=7; if false; then :;"
+        for (i = 0; i < n; i++) s = s " elif [ \"$x\" = " i " ]; then echo hit" i ";"
+        print s " fi" }' >"$DEEP"
+    result=$($SH "$DEEP" 2>/dev/null; echo "st=$?")
+    case $n:$result in
+        300:"hit7
+st=0") r=ok ;;
+        30000:st=1|30000:st=2) r=ok ;;
+        *) r="$result" ;;
+    esac
+    assert_eq "ok" "$r" "an elif chain of $n"
+done
+rm -f "$DEEP"
+
 finish_tests

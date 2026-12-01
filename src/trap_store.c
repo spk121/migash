@@ -11,6 +11,16 @@
 
 #include "trap_store.h"
 
+/* As in exec_types_internal.h: the number of signals, which glibc names
+ * NSIG only with _DEFAULT_SOURCE */
+#ifndef NSIG
+#ifdef _NSIG
+#define NSIG _NSIG
+#else
+#define NSIG 64
+#endif
+#endif
+
 #include "logging.h"
 #include "sig_act.h"
 #include "miga/xalloc.h"
@@ -142,6 +152,10 @@ trap_store_t *trap_store_create(void)
     // (signal numbers are not necessarily contiguous, so we need space
     // up to the maximum signal number)
     int max_signo = get_max_signal_number();
+    /* trap accepts any signal number below NSIG (real-time signals have no
+     * name in the table), so the array must reach that far */
+    if (NSIG - 1 > max_signo)
+        max_signo = NSIG - 1;
     store->capacity = (size_t)(max_signo + 1);
     store->traps = xcalloc(store->capacity, sizeof(trap_action_t));
 

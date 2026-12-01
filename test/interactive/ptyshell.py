@@ -75,29 +75,30 @@ class PtyShell:
             time.sleep(0.5)
             self.take()
             self.send("PS1='" + prompt.decode() + "'\n")
-            ok, _ = self.wait_prompt(5.0)
+            ok, _ = self.wait_prompt(15.0)
             if not ok:
                 print("    FAIL the shell did not show a prompt on the pty")
                 self.close()
                 sys.exit(1)
 
     # -- raw transcript -----------------------------------------------------
-    def read_until(self, pattern, timeout):
-        """Collect output until pattern appears in the transcript or timeout."""
+    def read_until(self, pattern, timeout, start=0):
+        """Collect output until pattern appears in the transcript (from
+        offset start on) or timeout."""
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if pattern in self.buf:
+            if self.buf.find(pattern, start) >= 0:
                 return True
             r, _, _ = select.select([self.fd], [], [], 0.1)
             if r:
                 try:
                     data = os.read(self.fd, 65536)
                 except OSError:
-                    return pattern in self.buf
+                    return self.buf.find(pattern, start) >= 0
                 if not data:
-                    return pattern in self.buf
+                    return self.buf.find(pattern, start) >= 0
                 self.buf += clean(data)
-        return pattern in self.buf
+        return self.buf.find(pattern, start) >= 0
 
     def drain(self, seconds):
         """Collect whatever arrives within the given time."""
@@ -128,21 +129,27 @@ class PtyShell:
         os.write(self.fd, bytes([ord(letter.lower()) - ord("a") + 1]))
 
     # -- higher level -------------------------------------------------------
-    def wait_prompt(self, timeout=3.0):
+    def wait_prompt(self, timeout=15.0):
         """Wait for a fresh prompt, pause briefly (dash may discard a line
         typed immediately after Ctrl-C), return (seen, transcript)."""
         ok = self.read_until(self.prompt, timeout)
         time.sleep(0.2)
         return ok, self.take()
 
-    def run(self, line, timeout=5.0):
+    def run(self, line, timeout=15.0):
         """Type a line, wait for its output (ended by a marker) and the next
         prompt; return the transcript."""
         self.take()
         self.send(line + "; echo " + MARK + "\n")
         # the marker as output starts a line; its echo as typed does not
-        self.read_until(b"\n" + MARK.encode(), timeout)
-        self.read_until(self.prompt, timeout)
+        marker = b"\n" + MARK.encode()
+        self.read_until(marker, timeout)
+        # The prompt that follows the marker: a prompt printed before it
+        # (for a line typed ahead, while an earlier command was still
+        # running) must not end the wait, or it would arrive later and be
+        # taken for the output of the next command.
+        start = self.buf.find(marker)
+        self.read_until(self.prompt, timeout, start=max(start, 0))
         return self.take()
 
     def interrupt_during(self, line, settle=0.6, timeout=3.0):

@@ -12,6 +12,13 @@
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
+/* pthread_getattr_np() (the calling thread's stack, for the recursion guard) */
+#if defined(MIGA_POSIX_API) && defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+#if defined(MIGA_POSIX_API) && defined(__linux__)
+#include <pthread.h>
+#endif
 #ifdef MIGA_POSIX_API
 #endif 
 #ifdef _MSC_VER
@@ -26,6 +33,8 @@
 #include <signal.h>
 #include <fnmatch.h>
 #include <limits.h>
+#include <stdint.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1512,10 +1521,93 @@ static bool take_pending_expansion_error(miga_frame_t *frame, exec_frame_execute
     return true;
 }
 
+/* How far the C stack may grow from HERE, the outermost dispatch, before
+ * nested commands are refused. Well short of the space left, which keeps room
+ * for the C library and for signal handling below the deepest command. Where
+ * the calling thread's stack bounds are known (Linux), the space left is
+ * measured, so that a host running the shell on a thread with a small stack,
+ * or deep in its own calls, is covered; elsewhere the main thread's stack
+ * limit (or 1 MiB, the usual default on Windows) is assumed. */
+static size_t stack_budget(uintptr_t here)
+{
+    size_t room = (size_t)1 << 20;
+#ifdef MIGA_POSIX_API
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY)
+        room = (size_t)rl.rlim_cur;
+    else
+        room = (size_t)8 << 20;
+    if (room > ((size_t)256 << 20))
+        room = (size_t)256 << 20;
+#ifdef __linux__
+    pthread_attr_t attr;
+    if (pthread_getattr_np(pthread_self(), &attr) == 0)
+    {
+        void *low = NULL;
+        size_t size = 0;
+        if (pthread_attr_getstack(&attr, &low, &size) == 0 && low &&
+            here > (uintptr_t)low && here - (uintptr_t)low < size + 4096)
+            room = here - (uintptr_t)low; /* the stack grows down towards low */
+        pthread_attr_destroy(&attr);
+    }
+#endif
+#else
+    (void)here;
+#endif
+    return room / 4 * 3;
+}
+
+static exec_frame_execute_result_t exec_frame_execute_dispatch_impl(miga_frame_t *frame,
+                                                                  const ast_node_t *node);
+
 exec_frame_execute_result_t exec_frame_execute_dispatch(miga_frame_t *frame, const ast_node_t *node)
 {
     Expects_not_null(frame);
     Expects_not_null(node);
+    miga_exec_t *executor = frame->executor;
+    if (!executor)
+        return exec_frame_execute_dispatch_impl(frame, node);
+
+    /* Stop runaway recursion with an error instead of a crash. (The frame
+     * address, where the compiler offers it, is on the real stack even when
+     * a sanitizer moves locals elsewhere.) */
+#if defined(__GNUC__) || defined(__clang__)
+    const char *here = (const char *)__builtin_frame_address(0);
+#else
+    char here_local;
+    const char *here = &here_local;
+#endif
+    /* Addresses in different frames are compared as integers: as pointers
+     * that would be undefined behaviour */
+    uintptr_t at = (uintptr_t)here;
+    if (executor->dispatch_depth == 0)
+    {
+        /* Measured afresh at each outermost call: a host may run commands
+         * from different threads or call depths */
+        executor->stack_base = at;
+        executor->stack_limit = stack_budget(at);
+    }
+    size_t used = (size_t)(executor->stack_base > at ? executor->stack_base - at
+                                                     : at - executor->stack_base);
+    if (used > executor->stack_limit)
+    {
+        exec_set_error_printf(executor, "nesting too deep (a function or eval that never ends?)");
+        return (exec_frame_execute_result_t){.status = MIGA_EXEC_STATUS_ERROR,
+                                             .has_exit_status = true,
+                                             .exit_status = 2,
+                                             .flow = MIGA_FRAME_FLOW_NORMAL,
+                                             .flow_depth = 0};
+    }
+
+    executor->dispatch_depth++;
+    exec_frame_execute_result_t result = exec_frame_execute_dispatch_impl(frame, node);
+    executor->dispatch_depth--;
+    return result;
+}
+
+static exec_frame_execute_result_t exec_frame_execute_dispatch_impl(miga_frame_t *frame,
+                                                                  const ast_node_t *node)
+{
     exec_frame_execute_result_t result = {
         .status = MIGA_EXEC_STATUS_OK, .has_exit_status = false, .exit_status = 0};
 
@@ -2630,8 +2722,32 @@ exec_frame_execute_result_t exec_frame_execute_pipeline_orchestrate(miga_frame_t
                 close(pipes[j]);
             }
 
-            /* Execute the command */
-            exec_frame_execute_result_t cmd_result = exec_frame_execute_dispatch(frame, cmd);
+            /* The command runs in a subshell environment (XCU 2.9.2): traps
+             * that are not ignored are reset, and popping the frame runs an
+             * EXIT trap the command itself set. */
+            miga_exec_t *executor = frame->executor;
+            miga_frame_t *sub = exec_frame_push(frame, EXEC_FRAME_SUBSHELL, executor, NULL);
+            exec_frame_execute_result_t cmd_result = exec_frame_execute_dispatch(sub, cmd);
+            int code = cmd_result.has_exit_status ? cmd_result.exit_status : 0;
+            if (cmd_result.status == MIGA_EXEC_STATUS_ERROR)
+            {
+                /* A shell error ends the command, reported as the top level
+                 * would */
+                const char *err = exec_get_error_cstr(executor);
+                if (err && err[0])
+                {
+                    fprintf(stderr, "%s: %s\n", string_cstr(executor->shell_name), err);
+                    exec_clear_error(executor);
+                }
+                if (code == 0)
+                    code = 2;
+            }
+            executor->last_exit_status = code;
+            sub->last_exit_status = code;
+            exec_frame_pop(&sub);
+            /* exit in an EXIT trap sets the status */
+            if (executor->exit_requested)
+                code = executor->last_exit_status;
 
             /* Exit the child with the command's exit status. ("!" is applied
              * once by the parent to the pipeline's status, not per command.) */
@@ -2639,7 +2755,7 @@ exec_frame_execute_result_t exec_frame_execute_pipeline_orchestrate(miga_frame_t
              * expand_command_subst(). */
             fflush(stdout);
             fflush(stderr);
-            _exit(cmd_result.has_exit_status ? cmd_result.exit_status : 0);
+            _exit(code & 0xff);
         }
 
         /* ---- Parent process ---- */
@@ -2874,11 +2990,24 @@ exec_frame_execute_result_t exec_frame_execute_case_clause(miga_frame_t *frame, 
             {
                 matched = true;
 
-                /* Execute the body of this case item */
-                ast_node_t *body = item->data.case_item.body;
-                if (body)
+                /* Execute the body of this case item. An item that ends
+                 * with ;& goes on to run the body of the next item too,
+                 * without matching its patterns (XCU 2.9.4.3). */
+                for (int k = i; k < case_items->size; k++)
                 {
-                    result = exec_frame_execute_dispatch(frame, body);
+                    ast_node_t *run = case_items->nodes[k];
+                    if (!run || run->type != AST_CASE_ITEM)
+                        break;
+                    ast_node_t *body = run->data.case_item.body;
+                    if (body)
+                    {
+                        result = exec_frame_execute_dispatch(frame, body);
+                        if (result.status != MIGA_EXEC_STATUS_OK ||
+                            result.flow != MIGA_FRAME_FLOW_NORMAL || frame->executor->exit_requested)
+                            break;
+                    }
+                    if (run->data.case_item.action != CASE_ACTION_FALLTHROUGH)
+                        break;
                 }
 
                 break;
