@@ -1,0 +1,78 @@
+name: Release
+
+# When a release is published, build the source tarball with the autotools
+# ("make distcheck": "make dist", then a build and "make check" of the
+# tarball itself) and attach it to the release with its checksums: a POSIX
+# cksum CRC and a SHA-256.
+#
+# It can also be run by hand for an existing release, to rebuild and replace
+# its files (Actions > Release > Run workflow, giving the release's tag).
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the existing release to build and upload to (e.g. v0.0.1)"
+        required: true
+
+jobs:
+  dist:
+    name: Source tarball
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to upload files to the release
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+    steps:
+      - name: Checkout the tagged sources
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config
+
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(sed -n 's/^AC_INIT(\[migash\], \[\([^]]*\)\].*/\1/p' configure.ac)
+          echo "configure.ac version: $version, tag: $TAG"
+          if [ "$TAG" != "v$version" ] && [ "$TAG" != "$version" ]; then
+            echo "::error::Tag $TAG does not match the version in configure.ac ($version)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Generate the build system
+        run: autoreconf -fi
+
+      - name: Configure
+        run: |
+          mkdir _build
+          cd _build
+          ../configure --enable-configuration=posix
+
+      - name: Make and check the tarball
+        run: make -C _build -j"$(nproc)" distcheck
+
+      - name: Compute the checksums
+        working-directory: _build
+        run: |
+          tarball="migash-$VERSION.tar.gz"
+          test -f "$tarball"
+          cksum "$tarball" > "$tarball.cksum"
+          sha256sum "$tarball" > "$tarball.sha256"
+          cat "$tarball.cksum" "$tarball.sha256"
+
+      - name: Upload to the release
+        working-directory: _build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tarball="migash-$VERSION.tar.gz"
+          gh release upload "$TAG" "$tarball" "$tarball.cksum" "$tarball.sha256" \
+            --repo "$GITHUB_REPOSITORY" --clobber
