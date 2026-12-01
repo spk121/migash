@@ -4594,23 +4594,7 @@ static int wait_job_status(const job_t *job)
 static int g_wait_signal = 0;
 
 #ifdef MIGA_POSIX_API
-/* waitpid() failed with EINTR: true to retry, false if a trapped signal
- * arrived and the wait must end. */
-static bool wait_retry_after_eintr(void)
-{
-    int sig = trap_store_first_pending();
-    if (sig > 0)
-    {
-        g_wait_signal = sig;
-        return false;
-    }
-    return true;
-}
-
-/* True if a trapped signal has arrived and the wait must end. Checked before
- * each blocking waitpid(): a signal that arrives while the shell is between
- * two waitpid() calls (collecting one child, about to wait for the next)
- * interrupts no system call, so EINTR alone would miss it. */
+/* True if a trapped signal has arrived and the wait must end. */
 static bool wait_interrupted(void)
 {
     if (g_wait_signal)
@@ -4624,6 +4608,63 @@ static bool wait_interrupted(void)
     return false;
 }
 
+static void wait_sigchld_noop(int sig)
+{
+    (void)sig;
+}
+
+/* waitpid(pid, status, 0), but ending early when a trapped signal arrives:
+ * returns what waitpid() returns (a pid, or -1 with errno set), or 0 with
+ * g_wait_signal set if a trapped signal interrupted the wait.
+ *
+ * Checking for a pending signal and then calling waitpid() would leave a
+ * window: a signal arriving between the two interrupts nothing, and wait
+ * would block until the child exits. So signals are blocked while the
+ * pending flags are checked and children are reaped with WNOHANG, and the
+ * shell sleeps in sigsuspend(), which unblocks them atomically. SIGCHLD gets
+ * a do-nothing handler meanwhile (unless it is trapped) so that a child's
+ * exit ends the sleep too. */
+static pid_t wait_for_child(pid_t pid, int *status)
+{
+    sigset_t all, old;
+    sigfillset(&all);
+    sigprocmask(SIG_BLOCK, &all, &old);
+
+    struct sigaction chld_old;
+    bool chld_installed = false;
+    if (sigaction(SIGCHLD, NULL, &chld_old) == 0 && !(chld_old.sa_flags & SA_SIGINFO) &&
+        chld_old.sa_handler == SIG_DFL)
+    {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = wait_sigchld_noop;
+        sigemptyset(&sa.sa_mask);
+        chld_installed = sigaction(SIGCHLD, &sa, NULL) == 0;
+    }
+
+    pid_t result;
+    for (;;)
+    {
+        if (wait_interrupted())
+        {
+            result = 0;
+            break;
+        }
+        result = waitpid(pid, status, WNOHANG);
+        if (result != 0 && !(result == -1 && errno == EINTR))
+            break; /* a child, or an error such as ECHILD */
+        if (result == 0)
+            sigsuspend(&old); /* returns after any handled signal */
+    }
+
+    if (chld_installed)
+        sigaction(SIGCHLD, &chld_old, NULL);
+    int saved_errno = errno;
+    sigprocmask(SIG_SETMASK, &old, NULL);
+    errno = saved_errno;
+    return result;
+}
+
 /* Wait for one process of a job and record how it ended. A process the
  * reaper collected already has its status recorded; one that is no longer
  * our child for another reason is recorded as status 127. */
@@ -4632,10 +4673,7 @@ static void wait_for_job_process(job_store_t *jobs, process_t *proc)
     if (proc->state == JOB_DONE || proc->state == JOB_TERMINATED || wait_interrupted())
         return;
     int status;
-    pid_t result;
-    do
-        result = waitpid(proc->pid, &status, 0);
-    while (result == -1 && errno == EINTR && wait_retry_after_eintr());
+    pid_t result = wait_for_child(proc->pid, &status);
     if (g_wait_signal)
         return;
 
@@ -4684,9 +4722,7 @@ static int wait_for_job(miga_frame_t *frame, int job_id, const char *target_str)
         /* Wait for any process in the job's process group */
         int status;
         pid_t result;
-        while (!wait_interrupted() &&
-               ((result = waitpid(-job->pgid, &status, 0)) > 0 ||
-                (result == -1 && errno == EINTR && wait_retry_after_eintr())))
+        while ((result = wait_for_child(-job->pgid, &status)) > 0)
         {
             if (result > 0)
             {
@@ -4788,12 +4824,9 @@ static int wait_for_pid(miga_frame_t *frame, intptr_t pid, const char *target_st
     }
 
     int status;
-    pid_t result;
-    do
-        result = waitpid((pid_t)pid, &status, 0);
-    while (result == -1 && errno == EINTR && wait_retry_after_eintr());
+    pid_t result = wait_for_child((pid_t)pid, &status);
 
-    if (result == -1 && g_wait_signal)
+    if (g_wait_signal)
         return 128 + g_wait_signal;
     if (result == -1)
     {
@@ -4880,9 +4913,7 @@ static int wait_for_all(miga_frame_t *frame)
     pid_t result;
 
     /* Wait for all child processes */
-    while (!wait_interrupted() &&
-           ((result = waitpid(-1, &status, 0)) > 0 ||
-            (result == -1 && errno == EINTR && wait_retry_after_eintr())))
+    while ((result = wait_for_child(-1, &status)) > 0)
     {
         if (result > 0)
         {
