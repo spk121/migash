@@ -187,6 +187,24 @@ void builtin_store_for_each(const builtin_store_t *store, builtin_store_iter_fn_
 
 FILE *builtin_stdin(miga_frame_t *frame);
 FILE *builtin_stdout(miga_frame_t *frame);
+
+/* The PATH search of "command -v" and "type": the full path of an external
+ * command, or NULL. With default_path the system's default path is searched
+ * (command -p). The caller destroys the result. */
+string_t *command_search_path(miga_frame_t *frame, const char *name, bool default_path);
+
+/*
+ * Windows: make argv safe for _spawnvpe()/_execvp(). The Microsoft C runtime
+ * joins argv with blanks and quotes nothing, so each element is replaced by
+ * its quoted form for the runtime's argv parser (lib_append_crt_argument). A
+ * batch file (.bat, .cmd) is run by cmd.exe, which acts on & | < > % and the
+ * like inside the arguments: when the command resolves to one and an
+ * argument holds such a character, the command is refused (false, with an
+ * error on the frame) rather than run with the argument reinterpreted.
+ * The argv elements must have been allocated with xmalloc; replaced ones
+ * are freed.
+ */
+bool builtin_prepare_windows_argv(miga_frame_t *frame, const char *cmd_name, char **argv);
 FILE *builtin_stderr(miga_frame_t *frame);
 
 /* ============================================================================

@@ -907,6 +907,19 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
 
         char *const *envp = variable_store_get_envp(env_store);
 
+        /* The runtime joins argv with blanks and quotes nothing: quote each
+         * element for its parser, and refuse a batch file whose arguments
+         * cmd.exe would interpret. */
+        if (!builtin_prepare_windows_argv(frame, cmd_name, argv))
+        {
+            report_builtin_error(frame, 126);
+            cmd_exit_status = 126;
+            for (int i = 0; argv[i]; i++)
+                xfree(argv[i]);
+            xfree(argv);
+            goto done_execution;
+        }
+
         intptr_t spawn_result = 0;
         if (frame->policy && frame->policy->classification.is_background)
         {

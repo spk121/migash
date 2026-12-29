@@ -152,6 +152,21 @@ const char *lib_default_ps1(void);
  */
 void lib_append_system_argument(string_t *cmdline, const string_t *word, bool for_cmd_exe);
 
+/**
+ * Append one argument quoted for the Microsoft C runtime's argv parser
+ * alone (no cmd.exe in between): what _spawnvpe() and _execvp() need, since
+ * the runtime joins argv with blanks and quotes nothing. A word of plain
+ * characters is appended as it is.
+ */
+void lib_append_crt_argument(string_t *cmdline, const string_t *word);
+
+/** True when word holds a character cmd.exe interprets: ( ) % ! ^ " < > & |. */
+bool lib_has_cmd_exe_metachar(const string_t *word);
+
+/** True when path names a batch file (.bat or .cmd, case ignored), which
+ * Windows runs through cmd.exe. */
+bool lib_is_batch_file(const char *path);
+
 /* POSIX-style file descriptor constants for UCRT (Windows) */
 #ifdef MIGA_UCRT_API
 #ifndef STDIN_FILENO

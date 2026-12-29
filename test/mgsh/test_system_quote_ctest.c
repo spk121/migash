@@ -57,6 +57,60 @@ CTEST(test_cmd_exe_quoting)
     (void)ctest;
 }
 
+static void check_crt(CTest *ctest, const char *word, const char *expected, const char *name)
+{
+    string_t *line = string_create();
+    string_t *w = string_create_from_cstr(word);
+    lib_append_crt_argument(line, w);
+    bool ok = strcmp(string_cstr(line), expected) == 0;
+    if (!ok)
+        printf("# %s: word=[%s] got=[%s] expected=[%s]\n", name, word, string_cstr(line), expected);
+    CTEST_ASSERT(ctest, ok, name);
+    string_destroy(&w);
+    string_destroy(&line);
+}
+
+CTEST(test_crt_argument_quoting)
+{
+    check_crt(ctest, "abc", "abc", "a plain word is left alone");
+    check_crt(ctest, "", "\"\"", "an empty word is quoted");
+    check_crt(ctest, "a b", "\"a b\"", "a blank needs quotes");
+    check_crt(ctest, "a\"b", "\"a\\\"b\"", "a quote is backslashed");
+    check_crt(ctest, "a\\\"b", "\"a\\\\\\\"b\"", "a backslash before a quote is doubled plus one");
+    check_crt(ctest, "a\\", "\"a\\\\\"", "a trailing backslash is doubled");
+    check_crt(ctest, "a\\b", "\"a\\b\"", "a backslash elsewhere stays single");
+    check_crt(ctest, "a & b", "\"a & b\"", "no carets: no cmd.exe in between");
+    check_crt(ctest, "%PATH%", "\"%PATH%\"", "percent is quoted but not careted");
+    (void)ctest;
+}
+
+CTEST(test_cmd_exe_metachar_and_batch)
+{
+    const char *bad[] = {"a&b", "a|b", "x<y", "x>y", "(x)", "%P%", "!v!", "c^d", "q\"q"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+    {
+        string_t *w = string_create_from_cstr(bad[i]);
+        CTEST_ASSERT(ctest, lib_has_cmd_exe_metachar(w), "a cmd.exe metacharacter is detected");
+        string_destroy(&w);
+    }
+    const char *good[] = {"abc", "a b", "C:\\dir\\file.txt", "a=b,c", "it's", "", "$x"};
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++)
+    {
+        string_t *w = string_create_from_cstr(good[i]);
+        CTEST_ASSERT(ctest, !lib_has_cmd_exe_metachar(w), "a plain argument has none");
+        string_destroy(&w);
+    }
+    CTEST_ASSERT(ctest, lib_is_batch_file("build.bat"), ".bat is a batch file");
+    CTEST_ASSERT(ctest, lib_is_batch_file("C:\\tools\\RUN.CMD"), ".CMD is a batch file, case ignored");
+    CTEST_ASSERT(ctest, lib_is_batch_file("x.Bat"), "mixed case");
+    CTEST_ASSERT(ctest, !lib_is_batch_file("tool.exe"), ".exe is not");
+    CTEST_ASSERT(ctest, !lib_is_batch_file("tool"), "no extension is not");
+    CTEST_ASSERT(ctest, !lib_is_batch_file("dir.bat\\tool"), "a .bat directory is not");
+    CTEST_ASSERT(ctest, !lib_is_batch_file("tool.batch"), ".batch is not");
+    CTEST_ASSERT(ctest, !lib_is_batch_file(NULL), "NULL is not");
+    (void)ctest;
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -67,6 +121,8 @@ int main(int argc, char **argv)
     CTestEntry *suite[] = {
         CTEST_ENTRY(test_posix_sh_quoting),
         CTEST_ENTRY(test_cmd_exe_quoting),
+        CTEST_ENTRY(test_crt_argument_quoting),
+        CTEST_ENTRY(test_cmd_exe_metachar_and_batch),
         NULL
     };
 

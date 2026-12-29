@@ -534,17 +534,26 @@ int builtin_exec(miga_frame_t *frame, const strlist_t *args)
     xfree(argv);
     return 127;
 #elif defined(MIGA_UCRT_API)
-    // Build argv for _execvp
+    // Build argv for _execvp, each element quoted for the runtime's parser
     char **argv = xmalloc((argc) * sizeof(char *));
     for (int i = 1; i < argc; ++i)
     {
-        argv[i - 1] = (char *)string_cstr(strlist_at(args, i));
+        argv[i - 1] = xstrdup(string_cstr(strlist_at(args, i)));
     }
     argv[argc - 1] = NULL;
+    if (!builtin_prepare_windows_argv(frame, string_cstr(strlist_at(args, 1)), argv))
+    {
+        for (int i = 0; argv[i]; i++)
+            xfree(argv[i]);
+        xfree(argv);
+        return 126;
+    }
 
-    _execvp(argv[0], argv);
+    _execvp(string_cstr(strlist_at(args, 1)), argv);
     // If _execvp returns, it failed
-    fprintf(stderr, "exec: %s: %s\n", argv[0], strerror(errno));
+    fprintf(stderr, "exec: %s: %s\n", string_cstr(strlist_at(args, 1)), strerror(errno));
+    for (int i = 0; argv[i]; i++)
+        xfree(argv[i]);
     xfree(argv);
     return 127;
 #else
@@ -553,6 +562,55 @@ int builtin_exec(miga_frame_t *frame, const strlist_t *args)
     fprintf(stderr, "exec: not supported on this platform\n");
     return 127;
 #endif
+}
+
+bool builtin_prepare_windows_argv(miga_frame_t *frame, const char *cmd_name, char **argv)
+{
+    Expects_not_null(frame);
+    Expects_not_null(argv);
+
+    /* Is the command a batch file? Resolve it as the runtime would: the name
+     * as given, then with the extensions cmd.exe runs. */
+    bool batch = false;
+    string_t *resolved = command_search_path(frame, cmd_name, false);
+    if (!resolved)
+    {
+        static const char *const exts[] = {".bat", ".cmd", ".BAT", ".CMD"};
+        for (size_t k = 0; k < sizeof exts / sizeof exts[0] && !resolved; k++)
+        {
+            string_t *with_ext = string_create_from_cstr(cmd_name);
+            string_append_cstr(with_ext, exts[k]);
+            resolved = command_search_path(frame, string_cstr(with_ext), false);
+            string_destroy(&with_ext);
+        }
+    }
+    if (resolved)
+    {
+        batch = lib_is_batch_file(string_cstr(resolved));
+        string_destroy(&resolved);
+    }
+    else
+        batch = lib_is_batch_file(cmd_name);
+
+    for (int i = 0; argv[i]; i++)
+    {
+        string_t *word = string_create_from_cstr(argv[i]);
+        if (batch && i > 0 && lib_has_cmd_exe_metachar(word))
+        {
+            frame_set_error_printf(frame,
+                                   "%s: a batch file cannot be given an argument that cmd.exe "
+                                   "would interpret: %s",
+                                   cmd_name, argv[i]);
+            string_destroy(&word);
+            return false;
+        }
+        string_t *quoted = string_create();
+        lib_append_crt_argument(quoted, word);
+        string_destroy(&word);
+        xfree(argv[i]);
+        argv[i] = string_release(&quoted);
+    }
+    return true;
 }
 
 /* ============================================================================
@@ -1774,7 +1832,7 @@ static bool command_file_is_executable(const char *path)
 #endif
 }
 
-static string_t *command_search_path(miga_frame_t *frame, const char *name, bool default_path)
+string_t *command_search_path(miga_frame_t *frame, const char *name, bool default_path)
 {
     if (strchr(name, '/'))
         return command_file_is_executable(name) ? string_create_from_cstr(name) : NULL;

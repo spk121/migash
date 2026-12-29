@@ -111,6 +111,22 @@ grew six cases for the constructs that hide a parenthesis; the output
 of a 13-probe set matches dash exactly, including `$(echo case)`, which
 the old scanner mis-read as the start of a `case`.
 
+Windows argv quoting (2026-12-29): the UCRT configuration's
+`_spawnvpe()` and the `exec` builtin's `_execvp()` passed the expanded
+words as they were, and the Microsoft C runtime joins argv with blanks
+without quoting: an argument with a blank was split by the child, one
+with quotes changed how the child parsed its neighbours, and when the
+command is a batch file (run by cmd.exe) an `&`, `|`, `>` or `%name%`
+in an argument was interpreted by cmd.exe, the class of CVE-2024-24576.
+`builtin_prepare_windows_argv()` now quotes every element for the
+runtime's parser (`lib_append_crt_argument()`) and, when the command
+resolves to a `.bat` or `.cmd` file (the name as given, or with those
+extensions added, as the runtime would), refuses to run it with an
+argument that holds a cmd.exe metacharacter, with a diagnostic and
+status 126: the restrictive choice, as in Rust's standard library. The
+lib functions are unit-tested on every platform; the Windows call sites
+are not run here.
+
 system() quoting on Windows (2026-12-29, from a security review,
 CWE-78): the ISO C configuration runs external commands through
 `system()`, and on Windows it quoted each expanded argument in double
