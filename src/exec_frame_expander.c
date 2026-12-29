@@ -25,6 +25,7 @@
 #include "exec_types_internal.h"
 #include "glob_util.h"
 #include "logging.h"
+#include "parse_session.h"
 #include "pattern_removal.h"
 #include "miga/string_t.h"
 #include "variable_store.h"
@@ -38,7 +39,9 @@
 
 #ifdef MIGA_UCRT_API
 #include <errno.h>
+#include <fcntl.h>
 #include <io.h>
+#include <sys/stat.h>
 #endif
 
 /* ============================================================================
@@ -818,6 +821,12 @@ string_t *expand_command_subst(miga_frame_t *frame, const string_t *command)
     return output;
 
 #elifdef MIGA_UCRT_API
+    /* No fork here: the text is run in this process, in a subshell frame
+     * (its own copies of the variables, functions, aliases and traps, so
+     * nothing it does leaks out), with standard output sent to a temporary
+     * file that is read back afterwards. The shell's own syntax, builtins
+     * and functions apply, as in the POSIX path; before, the text went to
+     * cmd.exe through _popen(). */
     const char *cmd = string_cstr(command);
     if (cmd == NULL || *cmd == '\0')
     {
@@ -825,32 +834,85 @@ string_t *expand_command_subst(miga_frame_t *frame, const string_t *command)
         return string_create();
     }
 
-    FILE *pipe = _popen(cmd, "r");
-    if (pipe == NULL)
+    const char *shell_name = frame->executor && frame->executor->shell_name
+                                 ? string_cstr(frame->executor->shell_name)
+                                 : "sh";
+    char *tmpname = _tempnam(NULL, "migash");
+    int tmpfd = -1;
+    if (tmpname)
+    {
+        /* _O_TEMPORARY: the file goes away with its last close */
+        tmpfd = _open(tmpname, _O_RDWR | _O_CREAT | _O_TRUNC | _O_TEMPORARY, _S_IREAD | _S_IWRITE);
+        free(tmpname); /* from the runtime's malloc */
+    }
+    if (tmpfd < 0)
     {
         fflush(stdout);
-        fprintf(stderr, "%s: command substitution: cannot run the command\n",
-                frame->executor && frame->executor->shell_name
-                    ? string_cstr(frame->executor->shell_name)
-                    : "sh");
-        log_error("expand_command_subst: _popen failed for '%s'", cmd);
+        fprintf(stderr, "%s: command substitution: cannot create a temporary file: %s\n", shell_name,
+                strerror(errno));
+        log_error("expand_command_subst: _open of the temporary file failed: %s", strerror(errno));
         record_subst_status(frame, 1);
         return string_create();
     }
 
-    string_t *output = string_create();
-    char buffer[256];
-
-    while (fgets(buffer, sizeof(buffer), pipe) != NULL)
+    fflush(stdout);
+    fflush(stderr);
+    int saved_stdout = _dup(1);
+    if (saved_stdout < 0 || _dup2(tmpfd, 1) < 0)
     {
-        string_append_cstr(output, buffer);
+        fprintf(stderr, "%s: command substitution: cannot redirect standard output: %s\n", shell_name,
+                strerror(errno));
+        log_error("expand_command_subst: _dup/_dup2 failed: %s", strerror(errno));
+        if (saved_stdout >= 0)
+            _close(saved_stdout);
+        _close(tmpfd);
+        record_subst_status(frame, 1);
+        return string_create();
     }
 
-    int exit_code = _pclose(pipe);
-    record_subst_status(frame, exit_code);
+    miga_exec_t *executor = frame->executor;
+    bool was_exit_requested = executor->exit_requested;
+    int saved_status = executor->last_exit_status;
+    bool saved_status_set = executor->last_exit_status_set;
+    executor->exit_requested = false;
 
+    miga_frame_t *sub = exec_frame_push(frame, EXEC_FRAME_SUBSHELL, executor, NULL);
+    parse_session_t *session = exec_create_parse_session(executor);
+    miga_exec_status_t st = MIGA_EXEC_STATUS_ERROR;
+    if (session)
+    {
+        st = exec_frame_string_core(sub, cmd, session);
+        parse_session_destroy(&session);
+    }
+    int code = sub->last_exit_status & 0xff;
+    if (st == MIGA_EXEC_STATUS_INCOMPLETE)
+        code = 2; /* syntax error: unterminated input */
+    else if (st != MIGA_EXEC_STATUS_OK && st != MIGA_EXEC_STATUS_EXIT &&
+             st != MIGA_EXEC_STATUS_EMPTY && code == 0)
+        code = 1;
+    fflush(stdout);
+    fflush(stderr);
+    exec_frame_pop(&sub); /* runs the subshell's EXIT trap into the capture */
+    fflush(stdout);
+
+    /* "exit" inside the substitution ended the subshell only */
+    executor->exit_requested = was_exit_requested;
+    executor->last_exit_status = saved_status;
+    executor->last_exit_status_set = saved_status_set;
+
+    _dup2(saved_stdout, 1);
+    _close(saved_stdout);
+
+    string_t *output = string_create();
+    char buffer[4096];
+    int n;
+    _lseek(tmpfd, 0, SEEK_SET);
+    while ((n = _read(tmpfd, buffer, sizeof(buffer))) > 0)
+        string_append_data(output, buffer, n);
+    _close(tmpfd);
+
+    record_subst_status(frame, code);
     strip_trailing_newlines(output);
-
     return output;
 
 #else

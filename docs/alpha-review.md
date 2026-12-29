@@ -111,6 +111,19 @@ grew six cases for the constructs that hide a parenthesis; the output
 of a 13-probe set matches dash exactly, including `$(echo case)`, which
 the old scanner mis-read as the start of a `case`.
 
+UCRT command substitution (2026-12-29): `$( )` ran the substitution's
+source text through `_popen()`, that is through cmd.exe: not an
+injection of expanded data (nothing was expanded first) but the wrong
+interpreter, where `$x`, functions, builtins and the shell's syntax
+meant nothing. Without `fork()`, the text now runs in this process in a
+subshell frame, which has its own copies of the variables, functions,
+aliases and traps, with descriptor 1 sent to a temporary file
+(`_O_TEMPORARY`) that is read back; `exit` inside the substitution ends
+the subshell only, the executor's exit request and status being saved
+around it. The code follows the POSIX child line for line and was
+syntax-checked with the runtime functions declared by a shim header, but
+it has not been run on Windows.
+
 Windows argv quoting (2026-12-29): the UCRT configuration's
 `_spawnvpe()` and the `exec` builtin's `_execvp()` passed the expanded
 words as they were, and the Microsoft C runtime joins argv with blanks
