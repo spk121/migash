@@ -60,49 +60,6 @@
  * Populate special shell variables into a variable store.
  * Populates $?, $!, $$, $_, $- from frame state.
  */
-#if !defined(MIGA_POSIX_API) && !defined(MIGA_UCRT_API)
-/* Append one argument to a system(3) command line, quoted for the command
- * processor: single quotes for a POSIX sh (where ' is written '\''), double
- * quotes for cmd.exe. A word of safe characters is appended as it is. */
-static void append_system_quoted(string_t *cmdline, const string_t *word)
-{
-    const char *w = string_cstr(word);
-    bool safe = *w != '\0';
-    for (const char *p = w; *p && safe; p++)
-    {
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
-              *p == '/' || *p == '.' || *p == '_' || *p == '-' || *p == '+' || *p == ':' ||
-              *p == '=' || *p == ',' || *p == '@' || *p == '%'))
-            safe = false;
-    }
-    if (safe)
-    {
-        string_append(cmdline, word);
-        return;
-    }
-#if defined(_WIN32)
-    string_append_char(cmdline, '"');
-    for (const char *p = w; *p; p++)
-    {
-        if (*p == '"')
-            string_append_cstr(cmdline, "\\\"");
-        else
-            string_append_char(cmdline, *p);
-    }
-    string_append_char(cmdline, '"');
-#else
-    string_append_char(cmdline, '\'');
-    for (const char *p = w; *p; p++)
-    {
-        if (*p == '\'')
-            string_append_cstr(cmdline, "'\\''");
-        else
-            string_append_char(cmdline, *p);
-    }
-    string_append_char(cmdline, '\'');
-#endif
-}
-#endif
 
 
 /* Print the shell error message set on the frame (with the shell's name,
@@ -1057,7 +1014,11 @@ exec_frame_execute_result_t exec_frame_execute_simple_command_impl(miga_frame_t 
         {
             if (i > 0)
                 string_append_cstr(cmdline, " ");
-            append_system_quoted(cmdline, strlist_at(expanded_words, i));
+#if defined(_WIN32)
+            lib_append_system_argument(cmdline, strlist_at(expanded_words, i), true);
+#else
+            lib_append_system_argument(cmdline, strlist_at(expanded_words, i), false);
+#endif
         }
 
         string_t *env_fname = variable_store_write_env_file(env_store);

@@ -111,6 +111,22 @@ grew six cases for the constructs that hide a parenthesis; the output
 of a 13-probe set matches dash exactly, including `$(echo case)`, which
 the old scanner mis-read as the start of a `case`.
 
+system() quoting on Windows (2026-12-29, from a security review,
+CWE-78): the ISO C configuration runs external commands through
+`system()`, and on Windows it quoted each expanded argument in double
+quotes with embedded quotes as `\"`. cmd.exe knows nothing of
+backslashes: it toggles quoting at every `"`, so an argument such as
+`a" & calc` closed the quotes and ran a second command, and `%` being
+treated as a plain character let cmd.exe expand `%PATH%`. The quoting
+now lives in `lib_append_system_argument()` with the command processor
+as a parameter: the POSIX form is unchanged; the cmd.exe form first
+builds the string the C runtime's argv parser turns back into the word
+(backslashes doubled before a quote or the end) and then puts a caret
+before every character cmd.exe interprets, the quotes included, so cmd.exe
+never enters its own quoted mode and never expands a variable.
+`test_system_quote_ctest` checks both forms on every platform, the
+injection case included.
+
 echo (2026-11-17): by decision migash implements the XSI `echo` of POSIX
 XCU: no options and no `--` (so `echo -n` prints `-n`), the backslash
 escapes `\a \b \f \n \r \t \v \\ \0num` recognised in every argument, and

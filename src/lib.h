@@ -1,6 +1,7 @@
 #ifndef LIB_OF_LEFTOVER_JUNK_H
 #define LIB_OF_LEFTOVER_JUNK_H
 
+#include <stdbool.h>
 #include "miga/string_t.h"
 
 /* lib.h - C23 compatibility layer
@@ -136,6 +137,20 @@ const char *lib_default_path(char *buf, size_t size);
 
 /** The default PS1: "$ ", or "# " for the superuser (POSIX XCU 2.5.3). */
 const char *lib_default_ps1(void);
+
+/**
+ * Append one argument to a command line for system(3), quoted so that the
+ * command processor hands it to the program as exactly one argument with
+ * its characters unchanged. With for_cmd_exe false the processor is a POSIX
+ * sh: single quotes, a ' written as '\''. With for_cmd_exe true it is
+ * cmd.exe running a program that parses its command line with the Microsoft
+ * C runtime rules: the argument is double-quoted with backslashes doubled
+ * before a quote or the end, and then every character cmd.exe interprets
+ * (its metacharacters, the quotes included, and % and !) is preceded by a
+ * caret, so that cmd.exe never sees an unquoted operator and never expands
+ * a variable. A word of plain characters is appended as it is.
+ */
+void lib_append_system_argument(string_t *cmdline, const string_t *word, bool for_cmd_exe);
 
 /* POSIX-style file descriptor constants for UCRT (Windows) */
 #ifdef MIGA_UCRT_API

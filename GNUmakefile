@@ -220,6 +220,7 @@ LOGIC_TESTS := \
 	test/mgsh/test_pattern_removal_ctest.c \
 	test/mgsh/test_positional_params_ctest.c \
 	test/mgsh/test_string_list_ctest.c \
+	test/mgsh/test_system_quote_ctest.c \
 	test/mgsh/test_token_array_ctest.c \
 	test/mgsh/test_token_ctest.c \
 	test/mgsh/test_tokenizer_ctest.c \

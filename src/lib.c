@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <locale.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #ifdef MIGA_POSIX_API
@@ -351,6 +352,91 @@ FILE *lib_fopen_script(const char *path)
 #else
     return fopen(path, "r");
 #endif
+}
+
+void lib_append_system_argument(string_t *cmdline, const string_t *word, bool for_cmd_exe)
+{
+    const char *w = string_cstr(word);
+    bool safe = *w != '\0';
+    for (const char *p = w; *p && safe; p++)
+    {
+        bool plain = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                     (*p >= '0' && *p <= '9') || *p == '/' || *p == '.' || *p == '_' ||
+                     *p == '-' || *p == '+' || *p == ':' || *p == '=' || *p == ',' || *p == '@';
+        /* cmd.exe expands %name% even outside quotes */
+        if (!for_cmd_exe && *p == '%')
+            plain = true;
+        if (!plain)
+            safe = false;
+    }
+    if (safe)
+    {
+        string_append(cmdline, word);
+        return;
+    }
+
+    if (!for_cmd_exe)
+    {
+        string_append_char(cmdline, '\'');
+        for (const char *p = w; *p; p++)
+        {
+            if (*p == '\'')
+                string_append_cstr(cmdline, "'\\''");
+            else
+                string_append_char(cmdline, *p);
+        }
+        string_append_char(cmdline, '\'');
+        return;
+    }
+
+    /* Step 1: the form the C runtime's argv parser turns back into the
+     * word: "..." with n backslashes before a quote written as 2n+1
+     * backslashes, and n backslashes at the end as 2n. */
+    string_t *crt = string_create();
+    string_append_char(crt, '"');
+    for (const char *p = w; *p;)
+    {
+        size_t backslashes = 0;
+        while (*p == '\\')
+        {
+            backslashes++;
+            p++;
+        }
+        if (*p == '\0')
+        {
+            for (size_t k = 0; k < backslashes * 2; k++)
+                string_append_char(crt, '\\');
+            break;
+        }
+        if (*p == '"')
+        {
+            for (size_t k = 0; k < backslashes * 2 + 1; k++)
+                string_append_char(crt, '\\');
+            string_append_char(crt, '"');
+        }
+        else
+        {
+            for (size_t k = 0; k < backslashes; k++)
+                string_append_char(crt, '\\');
+            string_append_char(crt, *p);
+        }
+        p++;
+    }
+    string_append_char(crt, '"');
+
+    /* Step 2: cmd.exe reads the line before the program does and knows
+     * nothing of backslashes: it toggles quoting at every ", expands
+     * %name% and runs what follows & | < > ( ). A caret before each of
+     * those (and before the quotes, so that cmd.exe never enters its own
+     * quoted mode) makes it pass the character through unchanged. */
+    for (int i = 0; i < string_length(crt); i++)
+    {
+        char c = string_at(crt, i);
+        if (strchr("()%!^\"<>&|", c) != NULL)
+            string_append_char(cmdline, '^');
+        string_append_char(cmdline, c);
+    }
+    string_destroy(&crt);
 }
 
 const char *lib_default_ps1(void)

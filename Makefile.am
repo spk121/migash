@@ -50,6 +50,7 @@ check_PROGRAMS = \
     test_sig_act_ctest \
     test_string_ctest \
     test_string_list_ctest \
+    test_system_quote_ctest \
     test_token_array_ctest \
     test_token_ctest \
     test_tokenizer_ctest \
@@ -151,6 +152,10 @@ test_string_ctest_LDADD = $(TEST_LDADD)
 test_string_list_ctest_SOURCES = test/mgsh/test_string_list_ctest.c
 test_string_list_ctest_CPPFLAGS = $(TEST_CPPFLAGS)
 test_string_list_ctest_LDADD = $(TEST_LDADD)
+
+test_system_quote_ctest_SOURCES = test/mgsh/test_system_quote_ctest.c
+test_system_quote_ctest_CPPFLAGS = $(TEST_CPPFLAGS)
+test_system_quote_ctest_LDADD = $(TEST_LDADD)
 
 test_token_array_ctest_SOURCES = test/mgsh/test_token_array_ctest.c
 test_token_array_ctest_CPPFLAGS = $(TEST_CPPFLAGS)

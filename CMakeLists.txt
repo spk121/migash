@@ -467,6 +467,7 @@ set(MIGASH_UNIT_TEST_SOURCES
     test/mgsh/test_sig_act_ctest.c
     test/mgsh/test_string_ctest.c
     test/mgsh/test_string_list_ctest.c
+    test/mgsh/test_system_quote_ctest.c
     test/mgsh/test_token_array_ctest.c
     test/mgsh/test_token_ctest.c
     test/mgsh/test_tokenizer_ctest.c
